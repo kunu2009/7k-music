@@ -1,22 +1,32 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronLeft, Download, Heart, Library, MoreVertical, Play, Sparkles } from 'lucide-react';
-import { usePlaylists } from '@/hooks/useStorage';
+import { Clock, Heart, Library, Play, Plus, Trash2 } from 'lucide-react';
+import { useFavorites, usePlaylists, useRecentlyPlayed } from '@/hooks/useStorage';
 import { YouTubeVideo } from '@/types';
 import { usePlayer } from '@/context/PlayerContext';
+import { VideoCard } from '@/components/VideoCard';
+import { EmptyState } from '@/components/common';
+import { PlaylistPickerModal } from '@/components/PlaylistPickerModal';
+
+type LibraryTab = 'playlists' | 'favorites' | 'recent';
 
 export function MyMusicPage() {
   const navigate = useNavigate();
-  const { playlists } = usePlaylists();
+  const { playlists, createPlaylist, deletePlaylist, addToPlaylist } = usePlaylists();
+  const { favorites, addFavorite, removeFavorite, isFavorite } = useFavorites();
+  const { recentlyPlayed } = useRecentlyPlayed();
   const { playVideo } = usePlayer();
-  const [activeTab, setActiveTab] = useState<'all' | 'playlists' | 'liked' | 'downloaded'>('all');
 
-  const tabs = [
-    { id: 'all', label: 'All' },
-    { id: 'playlists', label: 'Playlists' },
-    { id: 'liked', label: 'Liked Songs' },
-    { id: 'downloaded', label: 'Downloaded' },
-  ] as const;
+  const [activeTab, setActiveTab] = useState<LibraryTab>('playlists');
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [newPlaylistName, setNewPlaylistName] = useState('');
+  const [selectedVideoForPlaylist, setSelectedVideoForPlaylist] = useState<YouTubeVideo | null>(null);
+
+  const tabs: Array<{ id: LibraryTab; label: string; count: number }> = [
+    { id: 'playlists', label: 'Playlists', count: playlists.length },
+    { id: 'favorites', label: 'Favorites', count: favorites.length },
+    { id: 'recent', label: 'Recent', count: recentlyPlayed.length },
+  ];
 
   const handlePlayPlaylist = (videos: YouTubeVideo[]) => {
     if (videos.length > 0) {
@@ -24,158 +34,240 @@ export function MyMusicPage() {
     }
   };
 
+  const handleCreatePlaylist = async () => {
+    if (!newPlaylistName.trim()) return;
+    await createPlaylist(newPlaylistName.trim());
+    setNewPlaylistName('');
+    setShowCreateModal(false);
+  };
+
+  const handleFavorite = async (video: YouTubeVideo) => {
+    if (isFavorite(video.id)) {
+      await removeFavorite(video.id);
+    } else {
+      await addFavorite(video);
+    }
+  };
+
   return (
-    <div className="app-page text-white pb-32">
-      {/* Header */}
-      <div className="sticky top-0 z-10 glass-surface rounded-b-3xl border-none">
-        <div className="flex items-center justify-between px-4 py-3">
-          <button
-            onClick={() => navigate(-1)}
-            className="pill-action p-2"
-          >
-            <ChevronLeft className="w-6 h-6" />
-          </button>
-          <h1 className="text-xl font-bold">My Music</h1>
-          <button className="pill-action p-2">
-            <MoreVertical className="w-6 h-6" />
-          </button>
-        </div>
+    <div className="app-page px-3.5 sm:px-6 pt-4 md:pt-7">
+      <div className="max-w-7xl mx-auto min-w-0 space-y-5 sm:space-y-6">
+        {/* Header & Segmented Tabs */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Library</h1>
 
-        {/* Tabs */}
-        <div className="flex gap-2 px-4 pb-3 overflow-x-auto scrollbar-hide">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`px-4 py-2 rounded-full whitespace-nowrap transition ${
-                activeTab === tab.id
-                  ? 'bg-blue-100 text-slate-900 font-semibold'
-                  : 'bg-blue-900/35 text-blue-100/80 hover:bg-blue-900/55'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Content */}
-      <div className="px-4 py-6">
-        {activeTab === 'playlists' && (
-          <div className="space-y-4">
-            {playlists.length === 0 ? (
-              <div className="text-center py-12">
-                <p className="text-gray-400 mb-4">No playlists yet</p>
+          <div className="flex flex-wrap items-center gap-2 max-w-full">
+            <div className="inline-flex items-center gap-1 p-1 rounded-xl glass-surface max-w-full overflow-x-auto scrollbar-hide">
+              {tabs.map((tab) => (
                 <button
-                  onClick={() => navigate('/playlists')}
-                  className="px-6 py-3 pill-action"
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`px-2.5 sm:px-3.5 py-1.5 min-h-[36px] rounded-lg text-xs font-medium transition-colors whitespace-nowrap tabular-nums shrink-0 ${
+                    activeTab === tab.id
+                      ? 'bg-blue-100 text-slate-950 font-semibold'
+                      : 'text-blue-100/75 hover:text-white'
+                  }`}
                 >
-                  Create Playlist
+                  {tab.label} ({tab.count})
                 </button>
-              </div>
+              ))}
+            </div>
+
+            {activeTab === 'playlists' && (
+              <button
+                type="button"
+                onClick={() => setShowCreateModal(true)}
+                className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 min-h-[40px] rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                <span>New</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Playlists Tab */}
+        {activeTab === 'playlists' && (
+          <div>
+            {playlists.length === 0 ? (
+              <EmptyState
+                icon={<Library className="w-11 h-11" />}
+                title="No playlists yet"
+                description="Create a playlist to group your favorite tracks."
+                action={{
+                  label: 'Create Playlist',
+                  onClick: () => setShowCreateModal(true),
+                }}
+              />
             ) : (
-              playlists.map((playlist) => (
-                <div
-                  key={playlist.id}
-                  className="glass-surface rounded-2xl p-4 transition group motion-fade-up interactive-lift"
-                >
-                  <div className="flex items-center gap-4">
-                    {/* Playlist Cover */}
-                    <div className="relative">
-                      <div className="w-20 h-20 bg-gradient-to-br from-[#17557b] to-[#366e8d] rounded-2xl flex items-center justify-center">
-                        {playlist.videos[0] ? (
-                          <img
-                            src={playlist.videos[0].thumbnails.medium}
-                            alt={playlist.name}
-                            className="w-full h-full object-cover rounded-2xl"
-                          />
-                        ) : (
-                          <span className="text-2xl font-bold text-white/50">
-                            {playlist.name.charAt(0)}
-                          </span>
-                        )}
-                      </div>
-                      <button
-                        onClick={() => handlePlayPlaylist(playlist.videos)}
-                        className="absolute -bottom-1 -right-1 w-10 h-10 bg-gradient-to-b from-blue-100 to-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition shadow-lg hover:scale-110"
-                      >
-                        <Play className="w-5 h-5 text-slate-900 fill-slate-900" />
-                      </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
+                {playlists.map((playlist) => (
+                  <div
+                    key={playlist.id}
+                    onClick={() => navigate(`/playlists/${playlist.id}`)}
+                    className="glass-surface rounded-2xl p-3.5 sm:p-4 cursor-pointer interactive-lift flex items-center gap-3 sm:gap-4 group min-w-0"
+                  >
+                    <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden bg-blue-500/15 flex items-center justify-center shrink-0">
+                      {playlist.videos[0]?.thumbnails.medium ? (
+                        <img
+                          src={playlist.videos[0].thumbnails.medium}
+                          alt={playlist.name}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <Library className="w-6 h-6 text-blue-200/70" />
+                      )}
                     </div>
 
-                    {/* Playlist Info */}
                     <div className="flex-1 min-w-0">
-                      <h3 className="font-bold text-lg truncate">{playlist.name}</h3>
-                      <p className="text-sm text-gray-400">
-                        {playlist.videos.length} Song{playlist.videos.length !== 1 ? 's' : ''}
+                      <h3 className="text-white font-semibold text-base truncate">{playlist.name}</h3>
+                      <p className="text-blue-100/65 text-xs tabular-nums mt-0.5">
+                        {playlist.videos.length} {playlist.videos.length === 1 ? 'track' : 'tracks'}
                       </p>
                     </div>
 
-                    {/* Play Button */}
-                    <button
-                      onClick={() => handlePlayPlaylist(playlist.videos)}
-                      className="w-12 h-12 pill-action flex items-center justify-center"
-                    >
-                      <Play className="w-5 h-5" />
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {playlist.videos.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handlePlayPlaylist(playlist.videos);
+                          }}
+                          aria-label={`Play ${playlist.name}`}
+                          className="min-h-[40px] min-w-[40px] rounded-xl bg-blue-100 hover:bg-white text-slate-950 inline-flex items-center justify-center transition-colors"
+                        >
+                          <Play className="w-4 h-4 fill-slate-950 ml-0.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void deletePlaylist(playlist.id);
+                        }}
+                        aria-label={`Delete ${playlist.name}`}
+                        className="min-h-[40px] min-w-[40px] rounded-xl hover:bg-rose-500/20 text-blue-100/65 hover:text-rose-300 inline-flex items-center justify-center transition-colors"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))
+                ))}
+              </div>
             )}
           </div>
         )}
 
-        {activeTab === 'all' && (
-          <div className="text-center py-12">
-            <p className="text-gray-400 mb-4">Explore all your music in one place</p>
-            <div className="grid grid-cols-2 gap-4 max-w-md mx-auto">
-              <button
-                onClick={() => navigate('/favorites')}
-                className="p-6 glass-surface rounded-2xl hover:bg-blue-900/35 transition"
-              >
-                <Heart className="w-8 h-8 mb-3 text-rose-400 mx-auto" />
-                <div className="font-semibold">Favorites</div>
-              </button>
-              <button
-                onClick={() => setActiveTab('playlists')}
-                className="p-6 glass-surface rounded-2xl hover:bg-blue-900/35 transition"
-              >
-                <Library className="w-8 h-8 mb-3 text-blue-200 mx-auto" />
-                <div className="font-semibold">Playlists</div>
-              </button>
+        {/* Favorites Tab */}
+        {activeTab === 'favorites' && (
+          <div>
+            {favorites.length === 0 ? (
+              <EmptyState
+                icon={<Heart className="w-11 h-11" />}
+                title="No favorites yet"
+                description="Tap the heart icon on any track to save it here."
+              />
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-4">
+                {favorites.map((video) => (
+                  <VideoCard
+                    key={video.id}
+                    video={video}
+                    onPlay={(v) => playVideo(v, favorites)}
+                    onFavorite={handleFavorite}
+                    isFavorite={isFavorite(video.id)}
+                    onAddToPlaylist={(v) => setSelectedVideoForPlaylist(v)}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Recent Tab */}
+        {activeTab === 'recent' && (
+          <div>
+            {recentlyPlayed.length === 0 ? (
+              <EmptyState
+                icon={<Clock className="w-11 h-11" />}
+                title="No listening history yet"
+                description="Tracks you play appear here for quick replay."
+              />
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-4">
+                {recentlyPlayed.map((video) => (
+                  <VideoCard
+                    key={video.id}
+                    video={video}
+                    onPlay={(v) => playVideo(v, recentlyPlayed)}
+                    onFavorite={handleFavorite}
+                    isFavorite={isFavorite(video.id)}
+                    onAddToPlaylist={(v) => setSelectedVideoForPlaylist(v)}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Create Playlist Modal */}
+        {showCreateModal && (
+          <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="glass-surface rounded-2xl p-6 max-w-sm w-full space-y-4">
+              <h3 className="text-white text-lg font-semibold">New Playlist</h3>
+              <input
+                type="text"
+                value={newPlaylistName}
+                onChange={(e) => setNewPlaylistName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void handleCreatePlaylist();
+                }}
+                placeholder="Playlist name"
+                autoFocus
+                className="w-full bg-white/10 border border-blue-200/20 text-white placeholder-blue-100/45 px-3.5 py-2.5 rounded-xl outline-none focus:border-blue-300 text-base sm:text-sm"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowCreateModal(false);
+                    setNewPlaylistName('');
+                  }}
+                  className="px-4 py-2 min-h-[40px] rounded-xl text-xs font-medium text-blue-100/80 hover:bg-white/10 transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCreatePlaylist()}
+                  className="px-4 py-2 min-h-[40px] rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs font-semibold transition-colors"
+                >
+                  Create
+                </button>
+              </div>
             </div>
           </div>
         )}
 
-        {activeTab === 'liked' && (
-          <div className="text-center py-12">
-            <p className="text-gray-400 mb-4">Your liked songs appear here</p>
-            <button
-              onClick={() => navigate('/favorites')}
-              className="px-6 py-3 pill-action"
-            >
-              View Favorites
-            </button>
-          </div>
-        )}
-
-        {activeTab === 'downloaded' && (
-          <div className="text-center py-12">
-            <Download className="w-10 h-10 text-blue-200/70 mx-auto mb-3" />
-            <p className="text-gray-400 mb-4">Downloaded songs for offline playback</p>
-            <p className="text-sm text-gray-500">Feature coming soon</p>
-          </div>
-        )}
-
-        {activeTab === 'all' && (
-          <div className="mt-10 glass-surface rounded-2xl p-5 max-w-md mx-auto">
-            <div className="flex items-center gap-2 text-blue-100">
-              <Sparkles className="w-5 h-5" />
-              <p className="font-semibold">Curated for you</p>
-            </div>
-            <p className="text-blue-100/75 text-sm mt-2">We will soon add AI-powered daily mixes and listening streak insights.</p>
-          </div>
-        )}
+        <PlaylistPickerModal
+          isOpen={!!selectedVideoForPlaylist}
+          playlists={playlists}
+          onClose={() => setSelectedVideoForPlaylist(null)}
+          onSelectPlaylist={async (playlistId) => {
+            if (!selectedVideoForPlaylist) return;
+            await addToPlaylist(playlistId, selectedVideoForPlaylist);
+          }}
+          onCreateAndAdd={async (playlistName) => {
+            if (!selectedVideoForPlaylist) return;
+            const created = await createPlaylist(playlistName);
+            if (created) {
+              await addToPlaylist(created.id, selectedVideoForPlaylist);
+            }
+          }}
+        />
       </div>
     </div>
   );

@@ -248,7 +248,7 @@ export const storage = {
     const db = await getDB();
     const items = await db.getAllFromIndex('recentlyPlayed', 'by-played');
     // Return in reverse order (most recent first)
-    return items.reverse().map(({ playedAt, ...video }) => video as YouTubeVideo);
+    return items.reverse().map(({ playedAt: _playedAt, ...video }) => video as YouTubeVideo);
   },
 
   // ===== UTILITY =====

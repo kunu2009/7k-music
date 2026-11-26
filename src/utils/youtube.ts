@@ -1,8 +1,7 @@
 import { YouTubeVideo } from '@/types';
 
-const API_KEY = import.meta.env.VITE_YOUTUBE_API_KEY;
-const BASE_URL = 'https://www.googleapis.com/youtube/v3';
-const CACHE_PREFIX = 'yt-cache:';
+const CACHE_PREFIX = 'yt-cache-v3:';
+const memoryCache = new Map<string, { expiresAt: number; data: unknown }>();
 
 interface CachePayload<T> {
   expiresAt: number;
@@ -10,6 +9,14 @@ interface CachePayload<T> {
 }
 
 function getCached<T>(key: string): T | null {
+  const mem = memoryCache.get(key);
+  if (mem) {
+    if (Date.now() <= mem.expiresAt) {
+      return mem.data as T;
+    }
+    memoryCache.delete(key);
+  }
+
   try {
     const raw = localStorage.getItem(`${CACHE_PREFIX}${key}`);
     if (!raw) return null;
@@ -20,6 +27,7 @@ function getCached<T>(key: string): T | null {
       return null;
     }
 
+    memoryCache.set(key, payload);
     return payload.data;
   } catch {
     return null;
@@ -27,62 +35,113 @@ function getCached<T>(key: string): T | null {
 }
 
 function setCached<T>(key: string, data: T, ttlMs: number) {
-  try {
-    const payload: CachePayload<T> = {
-      data,
-      expiresAt: Date.now() + ttlMs,
-    };
+  const payload: CachePayload<T> = {
+    data,
+    expiresAt: Date.now() + ttlMs,
+  };
+  memoryCache.set(key, payload);
 
+  try {
     localStorage.setItem(`${CACHE_PREFIX}${key}`, JSON.stringify(payload));
   } catch {
     // Ignore cache write errors (quota/private mode)
   }
 }
 
-async function fetchJson<T>(url: string): Promise<T> {
-  const response = await fetch(url);
+async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(url, { signal });
 
   if (!response.ok) {
-    throw new Error(`YouTube API error: ${response.statusText}`);
+    let detail = response.statusText;
+    try {
+      const errBody = (await response.json()) as { error?: string };
+      if (errBody?.error) {
+        detail = errBody.error;
+      }
+    } catch {
+      // ignore non-JSON error body
+    }
+    throw new Error(`YouTube API error: ${detail || `HTTP ${response.status}`}`);
   }
 
   return response.json() as Promise<T>;
 }
 
-if (!API_KEY) {
-  console.error('⚠️ YouTube API Key not found. Please add VITE_YOUTUBE_API_KEY to your .env file.');
+export interface HomeFeedPayload {
+  recommended: YouTubeVideo[];
+  trending: YouTubeVideo[];
+  latest: YouTubeVideo[];
 }
 
 export const youtubeApi = {
   /**
-   * Fetch trending music videos
-   * Uses videoCategoryId=10 for Music category
+   * Fetch Home feed sections in a single batched request
    */
-  async getTrendingMusicVideos(maxResults = 20, regionCode = 'US') {
+  async getHomeFeed(
+    recommendedQuery = 'best music mix 2026 official',
+    maxResults = 12,
+    signal?: AbortSignal
+  ): Promise<HomeFeedPayload> {
+    const cleanQuery = recommendedQuery.trim() || 'best music mix 2026 official';
+    const cacheKey = `home:${cleanQuery.toLowerCase()}:${maxResults}`;
+    const cached = getCached<HomeFeedPayload>(cacheKey);
+    if (cached && cached.trending.length > 0) {
+      return cached;
+    }
+
+    const params = new URLSearchParams({
+      action: 'home',
+      q: cleanQuery,
+      maxResults: String(maxResults),
+    });
+
+    const data = await fetchJson<HomeFeedPayload>(`/api/youtube?${params.toString()}`, signal);
+    if (data.trending?.length > 0 || data.recommended?.length > 0) {
+      setCached(cacheKey, data, 1000 * 60 * 15);
+    }
+    return data;
+  },
+
+  /**
+   * Fetch trending music videos via backend /api/youtube proxy
+   */
+  async getTrendingMusicVideos(maxResults = 20, regionCode = 'US', signal?: AbortSignal): Promise<YouTubeVideo[]> {
     try {
       const cacheKey = `trending:${regionCode}:${maxResults}`;
-      const cached = getCached<any[]>(cacheKey);
-      if (cached) {
-        return this.transformVideos(cached);
+      const cached = getCached<YouTubeVideo[]>(cacheKey);
+      if (cached && cached.length > 0) {
+        return cached;
       }
 
-      const data = await fetchJson<{ items: any[] }>(
-        `${BASE_URL}/videos?part=snippet,contentDetails,statistics&chart=mostPopular&videoCategoryId=10&maxResults=${maxResults}&regionCode=${regionCode}&key=${API_KEY}`
-      );
+      const params = new URLSearchParams({
+        action: 'trending',
+        maxResults: String(maxResults),
+        regionCode,
+      });
 
-      setCached(cacheKey, data.items || [], 1000 * 60 * 15);
-      return this.transformVideos(data.items || []);
+      const data = await fetchJson<{ items: YouTubeVideo[] }>(`/api/youtube?${params.toString()}`, signal);
+      const items = data.items || [];
+      if (items.length > 0) {
+        setCached(cacheKey, items, 1000 * 60 * 15);
+      }
+      return items;
     } catch (error) {
-      console.error('Error fetching trending music videos:', error);
+      if ((error as Error)?.name !== 'AbortError') {
+        console.error('Error fetching trending music videos:', error);
+      }
       throw error;
     }
   },
 
   /**
-   * Search for music videos by query
-   * Uses topicId=/m/04rlf to filter music content
+   * Search for music videos by query via backend /api/youtube proxy
    */
-  async searchMusicVideos(query: string, maxResults = 20, pageToken?: string) {
+  async searchMusicVideos(
+    query: string,
+    maxResults = 20,
+    pageToken?: string,
+    signal?: AbortSignal
+  ): Promise<YouTubeVideo[]> {
     try {
       const cacheKey = `search:${query.toLowerCase().trim()}:${maxResults}:${pageToken || ''}`;
       const cached = getCached<YouTubeVideo[]>(cacheKey);
@@ -90,21 +149,23 @@ export const youtubeApi = {
         return cached;
       }
 
-      let url = `${BASE_URL}/search?part=snippet&type=video&videoCategoryId=10&maxResults=${maxResults}&q=${encodeURIComponent(query)}&key=${API_KEY}`;
-      
+      const params = new URLSearchParams({
+        action: 'search',
+        q: query,
+        maxResults: String(maxResults),
+      });
       if (pageToken) {
-        url += `&pageToken=${pageToken}`;
+        params.set('pageToken', pageToken);
       }
 
-      const data = await fetchJson<{ items: any[] }>(url);
-      
-      // Get detailed information for each video
-      const videoIds = (data.items || []).map((item: any) => item.id.videoId).filter(Boolean).join(',');
-      const results = await this.getVideoDetails(videoIds);
+      const data = await fetchJson<{ items: YouTubeVideo[] }>(`/api/youtube?${params.toString()}`, signal);
+      const results = data.items || [];
       setCached(cacheKey, results, 1000 * 60 * 10);
       return results;
     } catch (error) {
-      console.error('Error searching music videos:', error);
+      if ((error as Error)?.name !== 'AbortError') {
+        console.error('Error searching music videos:', error);
+      }
       throw error;
     }
   },
@@ -112,7 +173,7 @@ export const youtubeApi = {
   /**
    * Get detailed information for specific video IDs
    */
-  async getVideoDetails(videoIds: string) {
+  async getVideoDetails(videoIds: string): Promise<YouTubeVideo[]> {
     try {
       if (!videoIds) {
         return [];
@@ -120,23 +181,26 @@ export const youtubeApi = {
 
       const normalizedIds = videoIds
         .split(',')
-        .map(id => id.trim())
+        .map((id) => id.trim())
         .filter(Boolean)
         .sort()
         .join(',');
 
       const cacheKey = `details:${normalizedIds}`;
-      const cached = getCached<any[]>(cacheKey);
+      const cached = getCached<YouTubeVideo[]>(cacheKey);
       if (cached) {
-        return this.transformVideos(cached);
+        return cached;
       }
 
-      const data = await fetchJson<{ items: any[] }>(
-        `${BASE_URL}/videos?part=snippet,contentDetails,statistics&id=${normalizedIds}&key=${API_KEY}`
-      );
+      const params = new URLSearchParams({
+        action: 'details',
+        ids: normalizedIds,
+      });
 
-      setCached(cacheKey, data.items || [], 1000 * 60 * 60);
-      return this.transformVideos(data.items || []);
+      const data = await fetchJson<{ items: YouTubeVideo[] }>(`/api/youtube?${params.toString()}`);
+      const items = data.items || [];
+      setCached(cacheKey, items, 1000 * 60 * 60);
+      return items;
     } catch (error) {
       console.error('Error fetching video details:', error);
       throw error;
@@ -146,7 +210,7 @@ export const youtubeApi = {
   /**
    * Get related music videos
    */
-  async getRelatedVideos(videoId: string, maxResults = 10) {
+  async getRelatedVideos(videoId: string, maxResults = 10): Promise<YouTubeVideo[]> {
     try {
       const cacheKey = `related:${videoId}:${maxResults}`;
       const cached = getCached<YouTubeVideo[]>(cacheKey);
@@ -154,11 +218,14 @@ export const youtubeApi = {
         return cached;
       }
 
-      const data = await fetchJson<{ items: any[] }>(
-        `${BASE_URL}/search?part=snippet&type=video&videoCategoryId=10&relatedToVideoId=${videoId}&maxResults=${maxResults}&key=${API_KEY}`
-      );
-      const videoIds = (data.items || []).map((item: any) => item.id.videoId).filter(Boolean).join(',');
-      const results = await this.getVideoDetails(videoIds);
+      const params = new URLSearchParams({
+        action: 'related',
+        videoId,
+        maxResults: String(maxResults),
+      });
+
+      const data = await fetchJson<{ items: YouTubeVideo[] }>(`/api/youtube?${params.toString()}`);
+      const results = data.items || [];
       setCached(cacheKey, results, 1000 * 60 * 30);
       return results;
     } catch (error) {
@@ -168,30 +235,14 @@ export const youtubeApi = {
   },
 
   /**
-   * Transform YouTube API response to our app format
-   */
-  transformVideos(items: any[]) {
-    return items.map((item: any) => ({
-      id: item.id,
-      title: item.snippet.title,
-      channelTitle: item.snippet.channelTitle,
-      thumbnails: {
-        default: item.snippet.thumbnails.default?.url || '',
-        medium: item.snippet.thumbnails.medium?.url || '',
-        high: item.snippet.thumbnails.high?.url || '',
-        maxres: item.snippet.thumbnails.maxres?.url || item.snippet.thumbnails.high?.url || '',
-      },
-      viewCount: item.statistics?.viewCount || '0',
-      publishedAt: item.snippet.publishedAt,
-      duration: item.contentDetails?.duration || 'PT0S',
-      description: item.snippet.description,
-    }));
-  },
-
-  /**
-   * Format ISO 8601 duration to readable format (e.g., "3:45")
+   * Format ISO 8601 duration (or clock string) to readable format (e.g., "3:45")
    */
   formatDuration(duration: string): string {
+    if (!duration) return '0:00';
+    if (/^\d+:\d{2}(:\d{2})?$/.test(duration.trim())) {
+      return duration.trim();
+    }
+
     const match = duration.match(/PT(\d+H)?(\d+M)?(\d+S)?/);
     if (!match) return '0:00';
 
@@ -199,9 +250,9 @@ export const youtubeApi = {
     const minutes = (match[2] || '').replace('M', '');
     const seconds = (match[3] || '').replace('S', '');
 
-    const h = parseInt(hours) || 0;
-    const m = parseInt(minutes) || 0;
-    const s = parseInt(seconds) || 0;
+    const h = parseInt(hours, 10) || 0;
+    const m = parseInt(minutes, 10) || 0;
+    const s = parseInt(seconds, 10) || 0;
 
     if (h > 0) {
       return `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
@@ -213,12 +264,18 @@ export const youtubeApi = {
    * Format view count to readable format (e.g., "1.2M views")
    */
   formatViewCount(count: string): string {
-    const num = parseInt(count);
-    if (num >= 1000000) {
-      return `${(num / 1000000).toFixed(1)}M views`;
+    const num = parseInt(count.replace(/\D/g, ''), 10);
+    if (Number.isNaN(num)) {
+      return count;
     }
-    if (num >= 1000) {
-      return `${(num / 1000).toFixed(1)}K views`;
+    if (num >= 1_000_000_000) {
+      return `${(num / 1_000_000_000).toFixed(1)}B views`;
+    }
+    if (num >= 1_000_000) {
+      return `${(num / 1_000_000).toFixed(1)}M views`;
+    }
+    if (num >= 1_000) {
+      return `${(num / 1_000).toFixed(1)}K views`;
     }
     return `${num} views`;
   },

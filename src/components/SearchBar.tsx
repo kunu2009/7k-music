@@ -27,16 +27,16 @@ export const SearchBar: React.FC<SearchBarProps> = ({
   };
 
   return (
-    <form 
+    <form
       onSubmit={handleSubmit}
-      className={`relative flex items-center glass-surface rounded-full overflow-hidden transition-all duration-300 ${
-        isFocused ? 'border-blue-200/60 shadow-[0_0_0_4px_rgba(118,153,255,0.16)]' : ''
+      className={`relative flex items-center glass-surface rounded-2xl overflow-hidden transition-colors duration-200 ${
+        isFocused ? 'border-blue-200/60 shadow-[0_0_0_3px_rgba(118,153,255,0.16)]' : ''
       }`}
     >
-      <div className="pl-4 pr-2">
+      <div className="pl-3.5 pr-2 shrink-0">
         <SearchIcon className="w-5 h-5 text-blue-100/70" />
       </div>
-      
+
       <input
         ref={inputRef}
         type="text"
@@ -45,14 +45,14 @@ export const SearchBar: React.FC<SearchBarProps> = ({
         onFocus={() => setIsFocused(true)}
         onBlur={() => setIsFocused(false)}
         placeholder={placeholder}
-        className="flex-1 bg-transparent text-white placeholder-blue-100/50 py-3 pr-4 outline-none text-sm"
+        className="flex-1 min-w-0 bg-transparent text-white placeholder-blue-100/50 py-3 pr-2 outline-none text-base sm:text-sm"
       />
 
       {query && (
         <button
           type="button"
           onClick={handleClear}
-          className="pr-4 hover:opacity-75 transition-opacity"
+          className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center hover:opacity-75 transition-opacity shrink-0"
           aria-label="Clear search"
         >
           <X className="w-5 h-5 text-blue-100/70" />

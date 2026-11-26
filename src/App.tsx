@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { Suspense, lazy, useEffect, useRef } from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
 import { PlayerProvider, usePlayer } from '@/context/PlayerContext';
+import { LayoutProvider, useLayout } from '@/context/LayoutContext';
 import { Navigation } from '@/components/Navigation';
 import { NetworkBanner } from '@/components/NetworkBanner';
 import { MiniPlayer } from '@/components/MiniPlayer';
@@ -10,19 +11,50 @@ import { PWAInstallPrompt } from '@/components/PWAInstallPrompt';
 import { PWAUpdatePrompt } from '@/components/PWAUpdatePrompt';
 import { SeoManager } from '@/components/SeoManager';
 import { HomePage } from '@/pages/HomePage';
-import { SearchPage } from '@/pages/SearchPage';
-import { FavoritesPage } from '@/pages/FavoritesPage';
-import { PlaylistsPage } from '@/pages/PlaylistsPage';
-import { PlaylistDetailPage } from '@/pages/PlaylistDetailPage';
-import { MyMusicPage } from '@/pages/MyMusicPage';
-import { NowPlayingPage } from '@/pages/NowPlayingPage';
-import { CategoriesPage } from '@/pages/CategoriesPage';
-import { DownloadsPage } from '@/pages/DownloadsPage';
-import { SettingsPage } from '@/pages/SettingsPage';
 import { useFavorites } from '@/hooks/useStorage';
+import { VideoGridSkeleton } from '@/components/common';
+
+const SearchPage = lazy(() =>
+  import('@/pages/SearchPage').then((m) => ({ default: m.SearchPage }))
+);
+const FavoritesPage = lazy(() =>
+  import('@/pages/FavoritesPage').then((m) => ({ default: m.FavoritesPage }))
+);
+const PlaylistsPage = lazy(() =>
+  import('@/pages/PlaylistsPage').then((m) => ({ default: m.PlaylistsPage }))
+);
+const PlaylistDetailPage = lazy(() =>
+  import('@/pages/PlaylistDetailPage').then((m) => ({ default: m.PlaylistDetailPage }))
+);
+const MyMusicPage = lazy(() =>
+  import('@/pages/MyMusicPage').then((m) => ({ default: m.MyMusicPage }))
+);
+const NowPlayingPage = lazy(() =>
+  import('@/pages/NowPlayingPage').then((m) => ({ default: m.NowPlayingPage }))
+);
+const CategoriesPage = lazy(() =>
+  import('@/pages/CategoriesPage').then((m) => ({ default: m.CategoriesPage }))
+);
+const DownloadsPage = lazy(() =>
+  import('@/pages/DownloadsPage').then((m) => ({ default: m.DownloadsPage }))
+);
+const SettingsPage = lazy(() =>
+  import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+);
+
+function RouteFallback() {
+  return (
+    <div className="app-page px-4 sm:px-6 pt-6">
+      <div className="max-w-7xl mx-auto">
+        <VideoGridSkeleton count={8} />
+      </div>
+    </div>
+  );
+}
 
 function PlayerWrapper() {
   const location = useLocation();
+  const { navMode } = useLayout();
   const {
     currentVideo,
     apiReady,
@@ -43,35 +75,17 @@ function PlayerWrapper() {
 
   const { isFavorite, addFavorite, removeFavorite } = useFavorites();
   const hasInitialized = useRef(false);
-  
-  // Check if we're on the Now Playing page
+
   const isNowPlayingPage = location.pathname === '/now-playing';
 
   useEffect(() => {
-    // Only initialize once!
-    if (hasInitialized.current) {
-      console.log('⏭️ Player already initialized, skipping...');
-      return;
-    }
+    if (hasInitialized.current || !apiReady) return;
 
-    if (!apiReady) {
-      console.log('⏳ Waiting for YouTube API before initializing player...');
-      return;
+    const playerContainer = document.getElementById('youtube-player');
+    if (playerContainer) {
+      initPlayer('youtube-player');
+      hasInitialized.current = true;
     }
-
-    const timer = setTimeout(() => {
-      console.log('🎬 Attempting to initialize player...');
-      const playerContainer = document.getElementById('youtube-player');
-      if (playerContainer) {
-        console.log('✅ Found player container, initializing...');
-        initPlayer('youtube-player');
-        hasInitialized.current = true;
-      } else {
-        console.error('❌ Player container still not found!');
-      }
-    }, 500);
-    
-    return () => clearTimeout(timer);
   }, [apiReady, initPlayer]);
 
   useEffect(() => {
@@ -113,19 +127,16 @@ function PlayerWrapper() {
   }, [isNowPlayingPage, currentVideo]);
 
   const handleToggleFavorite = async () => {
-    if (currentVideo) {
-      if (isFavorite(currentVideo.id)) {
-        await removeFavorite(currentVideo.id);
-      } else {
-        await addFavorite(currentVideo);
-      }
+    if (!currentVideo) return;
+    if (isFavorite(currentVideo.id)) {
+      await removeFavorite(currentVideo.id);
+    } else {
+      await addFavorite(currentVideo);
     }
   };
 
   useEffect(() => {
-    if (!('mediaSession' in navigator)) {
-      return;
-    }
+    if (!('mediaSession' in navigator)) return;
 
     const mediaSession = navigator.mediaSession;
 
@@ -161,14 +172,10 @@ function PlayerWrapper() {
 
     try {
       mediaSession.setActionHandler('play', () => {
-        if (!isPlaying) {
-          playPause();
-        }
+        if (!isPlaying) playPause();
       });
       mediaSession.setActionHandler('pause', () => {
-        if (isPlaying) {
-          playPause();
-        }
+        if (isPlaying) playPause();
       });
       mediaSession.setActionHandler('previoustrack', previous);
       mediaSession.setActionHandler('nexttrack', next);
@@ -182,30 +189,35 @@ function PlayerWrapper() {
     }
   }, [currentVideo, isPlaying, currentTime, duration, playPause, previous, next, seekTo]);
 
-  return (
-    <>
-      <SeoManager />
-      {/* Routes */}
-      <Routes>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/search" element={<SearchPage />} />
-        <Route path="/favorites" element={<FavoritesPage />} />
-        <Route path="/playlists" element={<PlaylistsPage />} />
-        <Route path="/playlists/:playlistId" element={<PlaylistDetailPage />} />
-        <Route path="/my-music" element={<MyMusicPage />} />
-        <Route path="/now-playing" element={<NowPlayingPage />} />
-        <Route path="/categories" element={<CategoriesPage />} />
-        <Route path="/downloads" element={<DownloadsPage />} />
-        <Route path="/settings" element={<SettingsPage />} />
-      </Routes>
+  const shellOffsetClass =
+    navMode === 'sidebar'
+      ? 'min-w-0 w-full overflow-x-hidden pl-16 md:pl-56'
+      : 'min-w-0 w-full overflow-x-hidden md:pt-16';
 
-      {/* PWA Install Prompt */}
+  return (
+    <div className={shellOffsetClass}>
+      <SeoManager />
+
+      <Suspense fallback={<RouteFallback />}>
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/search" element={<SearchPage />} />
+          <Route path="/favorites" element={<FavoritesPage />} />
+          <Route path="/playlists" element={<PlaylistsPage />} />
+          <Route path="/playlists/:playlistId" element={<PlaylistDetailPage />} />
+          <Route path="/my-music" element={<MyMusicPage />} />
+          <Route path="/now-playing" element={<NowPlayingPage />} />
+          <Route path="/categories" element={<CategoriesPage />} />
+          <Route path="/downloads" element={<DownloadsPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+        </Routes>
+      </Suspense>
+
       <PWAInstallPrompt />
       <PWAUpdatePrompt />
       <PlayerToast message={playerNotice} />
       <AppNoticeToast />
 
-      {/* Mini Player - Hide on Now Playing page */}
       {currentVideo && !isNowPlayingPage && (
         <MiniPlayer
           video={currentVideo}
@@ -224,13 +236,12 @@ function PlayerWrapper() {
           playerErrorCode={playerErrorCode}
         />
       )}
-    </>
+    </div>
   );
 }
 
 function App() {
   useEffect(() => {
-    // Add player div directly to body on mount
     const existingDiv = document.getElementById('youtube-player');
     if (!existingDiv) {
       const playerDiv = document.createElement('div');
@@ -245,13 +256,9 @@ function App() {
       playerDiv.style.pointerEvents = 'none';
       playerDiv.style.zIndex = '-1';
       document.body.appendChild(playerDiv);
-      console.log('✅ Created player div and appended to body');
-    } else {
-      console.log('✅ Player div already exists');
     }
 
     return () => {
-      // Cleanup on unmount
       const div = document.getElementById('youtube-player');
       if (div && div.parentNode) {
         div.parentNode.removeChild(div);
@@ -261,13 +268,15 @@ function App() {
 
   return (
     <Router>
-      <PlayerProvider>
-        <div className="min-h-screen bg-black">
-          <Navigation />
-          <NetworkBanner />
-          <PlayerWrapper />
-        </div>
-      </PlayerProvider>
+      <LayoutProvider>
+        <PlayerProvider>
+          <div className="min-h-screen w-full overflow-x-hidden">
+            <Navigation />
+            <NetworkBanner />
+            <PlayerWrapper />
+          </div>
+        </PlayerProvider>
+      </LayoutProvider>
     </Router>
   );
 }

@@ -93,12 +93,13 @@ export function usePlaylists() {
   }, [loadPlaylists]);
 
   useEffect(() => {
+    const timers = reorderVideosTimersRef.current;
     return () => {
       if (reorderPlaylistsTimerRef.current) {
         window.clearTimeout(reorderPlaylistsTimerRef.current);
       }
 
-      Object.values(reorderVideosTimersRef.current).forEach((timerId) => {
+      Object.values(timers).forEach((timerId) => {
         window.clearTimeout(timerId);
       });
     };

@@ -150,30 +150,31 @@ function upsertJsonLd(id: string, value: object) {
 
 export function SeoManager() {
   const location = useLocation();
-  const isDownloadsPage = location.pathname.startsWith('/downloads');
-  const isCategoriesPage = location.pathname.startsWith('/categories');
-
-  const breadcrumbItems: Array<{ name: string; path: string }> = (() => {
-    if (location.pathname === '/') {
-      return [{ name: 'Home', path: '/' }];
-    }
-    if (isDownloadsPage) {
-      return [
-        { name: 'Home', path: '/' },
-        { name: 'Downloads', path: '/downloads' },
-      ];
-    }
-    if (isCategoriesPage) {
-      return [
-        { name: 'Home', path: '/' },
-        { name: 'Categories', path: '/categories' },
-      ];
-    }
-    return [];
-  })();
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
+
+    const isDownloadsPage = location.pathname.startsWith('/downloads');
+    const isCategoriesPage = location.pathname.startsWith('/categories');
+
+    const breadcrumbItems: Array<{ name: string; path: string }> = (() => {
+      if (location.pathname === '/') {
+        return [{ name: 'Home', path: '/' }];
+      }
+      if (isDownloadsPage) {
+        return [
+          { name: 'Home', path: '/' },
+          { name: 'Downloads', path: '/downloads' },
+        ];
+      }
+      if (isCategoriesPage) {
+        return [
+          { name: 'Home', path: '/' },
+          { name: 'Categories', path: '/categories' },
+        ];
+      }
+      return [];
+    })();
 
     const config = getSeoConfig(location.pathname);
     const origin = window.location.origin;

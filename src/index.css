@@ -1,23 +1,22 @@
-@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Sora:wght@500;600;700&display=swap');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  font-family: 'Manrope', 'Segoe UI', sans-serif;
+  font-family: 'Manrope', system-ui, -apple-system, sans-serif;
   line-height: 1.5;
   font-weight: 400;
-  --bg-0: #050710;
-  --bg-1: #0d1630;
-  --bg-2: #1a2753;
-  --surface-1: rgba(17, 26, 53, 0.72);
-  --surface-2: rgba(30, 46, 86, 0.44);
-  --surface-border: rgba(165, 188, 255, 0.22);
-  --text-primary: #f2f6ff;
-  --text-secondary: #b9c7ef;
+  --bg-0: #050914;
+  --bg-1: #0b142c;
+  --bg-2: #122046;
+  --surface-1: rgba(14, 24, 52, 0.64);
+  --surface-2: rgba(24, 38, 78, 0.44);
+  --surface-border: rgba(168, 192, 255, 0.14);
+  --surface-border-strong: rgba(186, 208, 255, 0.28);
+  --text-primary: #f3f7ff;
+  --text-secondary: #9fb2dc;
   --accent: #7ba8ff;
-  --accent-strong: #5d84f4;
+  --accent-soft: rgba(123, 168, 255, 0.16);
 
   color-scheme: dark;
   color: var(--text-primary);
@@ -39,11 +38,14 @@ body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
-  background:
-    radial-gradient(1200px 900px at 0% 0%, rgba(88, 121, 255, 0.16), transparent 60%),
-    radial-gradient(1000px 700px at 100% 0%, rgba(0, 168, 255, 0.12), transparent 55%),
-    linear-gradient(160deg, var(--bg-0), var(--bg-1) 48%, var(--bg-2));
+  background-color: var(--bg-0);
+  background-image:
+    radial-gradient(960px 640px at 8% 0%, rgba(92, 132, 255, 0.14), transparent 60%),
+    radial-gradient(840px 560px at 96% 4%, rgba(56, 189, 248, 0.08), transparent 55%),
+    linear-gradient(170deg, var(--bg-0) 0%, var(--bg-1) 52%, #070d1f 100%);
+  background-repeat: no-repeat;
   color: var(--text-primary);
+  overflow-x: hidden;
 }
 
 #root {
@@ -55,7 +57,12 @@ h2,
 h3,
 h4 {
   font-family: 'Sora', 'Manrope', sans-serif;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 .safe-pad-top {
@@ -70,25 +77,25 @@ h4 {
   height: env(safe-area-inset-bottom);
 }
 
-/* Custom scrollbar */
+/* Subtle custom scrollbar */
 ::-webkit-scrollbar {
-  width: 10px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: rgba(6, 12, 29, 0.95);
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(120, 149, 235, 0.6);
-  border-radius: 5px;
+  background: rgba(130, 158, 232, 0.3);
+  border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(141, 171, 255, 0.8);
+  background: rgba(145, 174, 248, 0.55);
 }
 
-/* Line clamp utility */
 .line-clamp-1 {
   overflow: hidden;
   display: -webkit-box;
@@ -103,53 +110,47 @@ h4 {
   -webkit-line-clamp: 2;
 }
 
-.line-clamp-3 {
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-}
-
-/* Hide scrollbar */
 .scrollbar-hide {
-  -ms-overflow-style: none;  /* IE and Edge */
-  scrollbar-width: none;  /* Firefox */
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 .scrollbar-hide::-webkit-scrollbar {
-  display: none;  /* Chrome, Safari and Opera */
+  display: none;
 }
 
 .app-page {
   min-height: 100vh;
-  padding-top: 5.4rem;
-  padding-bottom: 8.5rem;
-  background:
-    radial-gradient(900px 420px at 0% -10%, rgba(110, 141, 255, 0.22), transparent 70%),
-    radial-gradient(700px 420px at 100% 0%, rgba(71, 114, 255, 0.18), transparent 65%),
-    linear-gradient(180deg, rgba(9, 15, 34, 0.92), rgba(6, 10, 24, 0.98));
+  padding-top: 1.25rem;
+  padding-bottom: calc(9.5rem + env(safe-area-inset-bottom));
 }
 
 .glass-surface {
-  background: linear-gradient(135deg, var(--surface-1), var(--surface-2));
+  background: linear-gradient(145deg, rgba(16, 28, 60, 0.86), rgba(10, 18, 40, 0.78));
   border: 1px solid var(--surface-border);
-  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.42);
-  backdrop-filter: blur(16px);
+  box-shadow: 0 6px 20px rgba(3, 7, 18, 0.28);
+}
+
+.glass-chrome {
+  background: rgba(8, 15, 36, 0.84);
+  border-color: var(--surface-border);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
 }
 
 .pill-action {
-  border-radius: 999px;
-  border: 1px solid rgba(166, 184, 255, 0.24);
-  background: rgba(27, 43, 85, 0.65);
+  border-radius: 9999px;
+  border: 1px solid rgba(168, 192, 255, 0.2);
+  background: rgba(27, 44, 88, 0.55);
   color: var(--text-primary);
-  transition: transform 150ms ease, background-color 150ms ease, border-color 150ms ease, box-shadow 180ms ease;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 150ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .pill-action:hover {
-  transform: translateY(-1px);
-  background: rgba(42, 65, 120, 0.78);
-  border-color: rgba(186, 200, 255, 0.38);
-  box-shadow: 0 8px 24px rgba(73, 111, 221, 0.28);
+  background: rgba(45, 71, 132, 0.72);
+  border-color: var(--surface-border-strong);
 }
 
 .pill-action:active {
@@ -159,7 +160,7 @@ h4 {
 @keyframes fade-up {
   from {
     opacity: 0;
-    transform: translateY(16px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
@@ -167,33 +168,34 @@ h4 {
   }
 }
 
-@keyframes soft-glow {
-  0%,
-  100% {
-    box-shadow: 0 0 0 rgba(120, 157, 255, 0);
-  }
-  50% {
-    box-shadow: 0 0 20px rgba(120, 157, 255, 0.25);
-  }
-}
-
 .motion-fade-up {
-  animation: fade-up 420ms ease both;
-}
-
-.motion-glow {
-  animation: soft-glow 2200ms ease-in-out infinite;
+  animation: fade-up 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .interactive-lift {
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease;
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 160ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.interactive-lift:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 16px 34px rgba(9, 16, 38, 0.45);
+@media (hover: hover) {
+  .interactive-lift:hover {
+    transform: translateY(-2px);
+    border-color: var(--surface-border-strong);
+  }
 }
 
 .interactive-lift:active {
-  transform: scale(0.98);
+  transform: scale(0.985);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .motion-fade-up,
+  .interactive-lift,
+  .pill-action,
+  * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

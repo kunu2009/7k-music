@@ -1,15 +1,30 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ChevronLeft, CloudRain, Drum, Guitar, HeartHandshake, Library, MoonStar, Music, PartyPopper, Sparkles, Trophy, Waves, Wine } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ChevronLeft,
+  CloudRain,
+  Drum,
+  Guitar,
+  HeartHandshake,
+  Library,
+  MoonStar,
+  PartyPopper,
+  Sparkles,
+  Trophy,
+  Waves,
+  Wine,
+} from 'lucide-react';
 import { youtubeApi } from '@/utils/youtube';
 import { YouTubeVideo } from '@/types';
 import { VideoCard } from '@/components/VideoCard';
+import { VideoGridSkeleton } from '@/components/common';
 import { usePlayer } from '@/context/PlayerContext';
+import { useFavorites, usePlaylists } from '@/hooks/useStorage';
+import { PlaylistPickerModal } from '@/components/PlaylistPickerModal';
 
-const categories = [
+const GENRES = [
   { id: 'pop', name: 'Pop', icon: Sparkles, query: 'pop music hits' },
   { id: 'rock', name: 'Rock', icon: Guitar, query: 'rock music hits' },
-  { id: 'hip-hop', name: 'Hip Hop', icon: Trophy, query: 'hip hop rap music' },
+  { id: 'hip-hop', name: 'Hip-Hop', icon: Trophy, query: 'hip hop rap music' },
   { id: 'edm', name: 'EDM', icon: Drum, query: 'edm electronic dance music' },
   { id: 'jazz', name: 'Jazz', icon: Waves, query: 'jazz music' },
   { id: 'classical', name: 'Classical', icon: Library, query: 'classical music' },
@@ -21,134 +36,162 @@ const categories = [
   { id: 'reggae', name: 'Reggae', icon: Waves, query: 'reggae music' },
 ];
 
-const moods = [
-  { id: 'chill', name: 'Chill Vibes', icon: Waves, query: 'chill relaxing music' },
+const MOODS = [
+  { id: 'chill', name: 'Chill', icon: Waves, query: 'chill relaxing music' },
   { id: 'workout', name: 'Workout', icon: Trophy, query: 'workout gym music' },
   { id: 'party', name: 'Party', icon: PartyPopper, query: 'party dance music' },
-  { id: 'sad', name: 'Sad & Emotional', icon: CloudRain, query: 'sad emotional music' },
-  { id: 'happy', name: 'Happy & Upbeat', icon: Sparkles, query: 'happy upbeat music' },
-  { id: 'focus', name: 'Focus & Study', icon: Library, query: 'focus study music' },
+  { id: 'sad', name: 'Emotional', icon: CloudRain, query: 'sad emotional music' },
+  { id: 'happy', name: 'Upbeat', icon: Sparkles, query: 'happy upbeat music' },
+  { id: 'focus', name: 'Focus', icon: Library, query: 'focus study music' },
   { id: 'sleep', name: 'Sleep', icon: MoonStar, query: 'sleep relaxation music' },
   { id: 'romantic', name: 'Romantic', icon: Wine, query: 'romantic love songs' },
 ];
 
 export function CategoriesPage() {
-  const navigate = useNavigate();
   const { playVideo } = usePlayer();
+  const { addFavorite, removeFavorite, isFavorite } = useFavorites();
+  const { playlists, addToPlaylist, createPlaylist } = usePlaylists();
+
   const [activeTab, setActiveTab] = useState<'genres' | 'moods'>('genres');
-  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState<{ id: string; name: string } | null>(null);
   const [videos, setVideos] = useState<YouTubeVideo[]>([]);
   const [loading, setLoading] = useState(false);
+  const [selectedVideoForPlaylist, setSelectedVideoForPlaylist] = useState<YouTubeVideo | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
-  const tabs = [
-    { id: 'genres', label: 'Genres', icon: Music },
-    { id: 'moods', label: 'Moods', icon: Sparkles },
-  ] as const;
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, []);
 
-  const currentCategories = activeTab === 'genres' ? categories : moods;
+  const currentCategories = activeTab === 'genres' ? GENRES : MOODS;
 
-  const handleCategoryClick = async (query: string, categoryId: string) => {
-    setSelectedCategory(categoryId);
+  const handleCategoryClick = async (query: string, category: { id: string; name: string }) => {
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    setSelectedCategory(category);
     setLoading(true);
     try {
-      const results = await youtubeApi.searchMusicVideos(query);
-      setVideos(results);
+      const results = await youtubeApi.searchMusicVideos(query, 20, undefined, controller.signal);
+      if (!controller.signal.aborted) {
+        setVideos(results);
+      }
     } catch (error) {
-      console.error('Error fetching category videos:', error);
+      if ((error as Error)?.name !== 'AbortError') {
+        console.error('Error fetching category videos:', error);
+      }
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
+    }
+  };
+
+  const handleFavorite = async (video: YouTubeVideo) => {
+    if (isFavorite(video.id)) {
+      await removeFavorite(video.id);
+    } else {
+      await addFavorite(video);
     }
   };
 
   return (
-    <div className="app-page text-white pb-32">
-      {/* Header */}
-      <div className="sticky top-0 z-10 glass-surface rounded-b-3xl border-none">
-        <div className="flex items-center justify-between px-4 py-3">
-          <button
-            onClick={() => navigate(-1)}
-            className="pill-action p-2"
-          >
-            <ChevronLeft className="w-6 h-6" />
-          </button>
-          <h1 className="text-xl font-bold">Browse Music</h1>
-          <div className="w-10" />
-        </div>
-
-        {/* Tabs */}
-        <div className="flex gap-2 px-4 pb-3">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => {
-                setActiveTab(tab.id);
-                setSelectedCategory(null);
-                setVideos([]);
-              }}
-              className={`flex items-center gap-2 px-4 py-2 rounded-full transition ${
-                activeTab === tab.id
-                  ? 'bg-blue-100 text-slate-900 font-semibold'
-                  : 'bg-blue-900/35 text-blue-100/80 hover:bg-blue-900/55'
-              }`}
-            >
-              <tab.icon className="w-4 h-4" />
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Content */}
-      <div className="px-4 py-6">
-        {!selectedCategory ? (
-          // Category Grid
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-            {currentCategories.map((category) => (
+    <div className="app-page px-4 sm:px-6 pt-5 md:pt-7">
+      <div className="max-w-7xl mx-auto space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            {selectedCategory && (
               <button
-                key={category.id}
-                onClick={() => handleCategoryClick(category.query, category.id)}
-                className="group relative aspect-square rounded-2xl overflow-hidden glass-surface transition-all duration-300 transform hover:scale-105 motion-fade-up interactive-lift"
+                type="button"
+                onClick={() => {
+                  abortControllerRef.current?.abort();
+                  setSelectedCategory(null);
+                  setVideos([]);
+                }}
+                aria-label="Back to categories"
+                className="min-h-[40px] min-w-[40px] rounded-xl glass-surface inline-flex items-center justify-center text-blue-100 hover:text-white transition-colors"
               >
-                <div className="absolute inset-0 bg-black/20 group-hover:bg-black/10 transition" />
-                <div className="relative h-full flex flex-col items-center justify-center p-4">
-                  <category.icon className="w-10 h-10 mb-3 text-blue-100" />
-                  <h3 className="text-sm font-bold text-center">{category.name}</h3>
-                </div>
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+            )}
+            <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
+              {selectedCategory ? selectedCategory.name : 'Explore'}
+            </h1>
+          </div>
+
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl glass-surface">
+            {(['genres', 'moods'] as const).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => {
+                  abortControllerRef.current?.abort();
+                  setActiveTab(tab);
+                  setSelectedCategory(null);
+                  setVideos([]);
+                }}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-medium capitalize transition-colors whitespace-nowrap ${
+                  activeTab === tab
+                    ? 'bg-blue-100 text-slate-950 font-semibold'
+                    : 'text-blue-100/75 hover:text-white'
+                }`}
+              >
+                {tab}
               </button>
             ))}
           </div>
-        ) : (
-          // Category Videos
-          <div>
-            <button
-              onClick={() => {
-                setSelectedCategory(null);
-                setVideos([]);
-              }}
-              className="mb-6 flex items-center gap-2 text-blue-100/70 hover:text-white transition"
-            >
-              <ChevronLeft className="w-4 h-4" />
-              Back to {activeTab}
-            </button>
+        </div>
 
-            {loading ? (
-              <div className="text-center py-12">
-                <div className="animate-spin w-8 h-8 border-2 border-blue-200/30 border-t-blue-100 rounded-full mx-auto mb-4" />
-                <p className="text-blue-100/75">Loading...</p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                {videos.map((video) => (
-                  <VideoCard
-                    key={video.id}
-                    video={video}
-                    onPlay={(video) => playVideo(video, videos)}
-                  />
-                ))}
-              </div>
-            )}
+        {!selectedCategory ? (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5">
+            {currentCategories.map((category) => (
+              <button
+                key={category.id}
+                type="button"
+                onClick={() => void handleCategoryClick(category.query, { id: category.id, name: category.name })}
+                className="group glass-surface rounded-2xl p-5 flex flex-col items-center justify-center gap-3 min-h-[120px] interactive-lift text-center"
+              >
+                <category.icon className="w-7 h-7 text-blue-200/85 group-hover:text-white transition-colors" />
+                <span className="text-sm font-semibold text-white whitespace-nowrap">{category.name}</span>
+              </button>
+            ))}
+          </div>
+        ) : loading ? (
+          <VideoGridSkeleton count={8} />
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            {videos.map((video) => (
+              <VideoCard
+                key={video.id}
+                video={video}
+                onPlay={(v) => playVideo(v, videos)}
+                onFavorite={handleFavorite}
+                isFavorite={isFavorite(video.id)}
+                onAddToPlaylist={(v) => setSelectedVideoForPlaylist(v)}
+              />
+            ))}
           </div>
         )}
+
+        <PlaylistPickerModal
+          isOpen={!!selectedVideoForPlaylist}
+          playlists={playlists}
+          onClose={() => setSelectedVideoForPlaylist(null)}
+          onSelectPlaylist={async (playlistId) => {
+            if (!selectedVideoForPlaylist) return;
+            await addToPlaylist(playlistId, selectedVideoForPlaylist);
+          }}
+          onCreateAndAdd={async (playlistName) => {
+            if (!selectedVideoForPlaylist) return;
+            const created = await createPlaylist(playlistName);
+            if (created) {
+              await addToPlaylist(created.id, selectedVideoForPlaylist);
+            }
+          }}
+        />
       </div>
     </div>
   );

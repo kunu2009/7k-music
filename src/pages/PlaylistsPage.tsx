@@ -113,25 +113,25 @@ export const PlaylistsPage: React.FC = () => {
   };
 
   return (
-    <div className="app-page">
-      <div className="container mx-auto px-4">
+    <div className="app-page px-3.5 sm:px-6 pt-4 md:pt-7">
+      <div className="max-w-7xl mx-auto min-w-0">
         {/* Header */}
-        <div className="mb-8 flex items-center justify-between">
-          <div>
-            <div className="flex items-center gap-3 mb-3">
-              <Library className="w-8 h-8 text-blue-200" />
-              <h2 className="text-3xl font-bold text-white">Your Playlists</h2>
+        <div className="mb-6 sm:mb-8 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2.5 mb-1">
+              <Library className="w-6 h-6 text-blue-200 shrink-0" />
+              <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Your Playlists</h1>
             </div>
-            <p className="text-blue-100/75">
+            <p className="text-blue-100/70 text-xs sm:text-sm">
               Create and organize your music collections
             </p>
           </div>
-          
+
           <button
             onClick={() => setShowCreateModal(true)}
-            className="pill-action px-4 py-2 font-medium flex items-center gap-2"
+            className="px-3.5 py-2 min-h-[40px] rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
           >
-            <Plus className="w-5 h-5" />
+            <Plus className="w-4 h-4" />
             Create Playlist
           </button>
         </div>
@@ -141,7 +141,7 @@ export const PlaylistsPage: React.FC = () => {
           <LoadingSpinner size="lg" text="Loading playlists..." />
         ) : orderedPlaylists.length === 0 ? (
           <EmptyState
-            icon={<Library className="w-16 h-16" />}
+            icon={<Library className="w-14 h-14" />}
             title="No Playlists Yet"
             description="Create your first playlist to start organizing your favorite music."
             action={{
@@ -150,7 +150,7 @@ export const PlaylistsPage: React.FC = () => {
             }}
           />
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
             {orderedPlaylists.map((playlist) => (
               <div
                 key={playlist.id}
@@ -162,26 +162,26 @@ export const PlaylistsPage: React.FC = () => {
                 }}
                 onDragEnd={handleDragEnd}
                 onClick={() => navigate(`/playlists/${playlist.id}`)}
-                className={`glass-surface rounded-2xl p-6 transition-colors cursor-grab active:cursor-grabbing group motion-fade-up interactive-lift ${
+                className={`glass-surface rounded-2xl p-4 sm:p-5 transition-colors cursor-grab active:cursor-grabbing group interactive-lift min-w-0 ${
                   dragOverId === playlist.id ? 'ring-2 ring-blue-200/70' : ''
                 } ${draggingId === playlist.id ? 'opacity-60' : ''}`}
               >
-                <div className="flex items-start justify-between mb-4">
-                  <div className="flex items-center gap-2">
-                    <Library className="w-12 h-12 text-blue-200" />
-                    <div className="text-blue-100/70 group-hover:opacity-100 transition-opacity flex items-center gap-1 text-xs uppercase tracking-wide">
+                <div className="flex items-start justify-between gap-2 mb-3">
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Library className="w-9 h-9 text-blue-200" />
+                    <div className="hidden sm:flex text-blue-100/60 group-hover:text-blue-100 transition-colors items-center gap-1 text-[11px] uppercase tracking-wide">
                       <GripVertical className="w-4 h-4" />
                       Drag
                     </div>
                   </div>
-                  <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-all">
+                  <div className="flex flex-wrap items-center justify-end gap-0.5 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity">
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
                         void movePlaylistByStep(playlist.id, -1);
                       }}
                       disabled={orderedPlaylists[0]?.id === playlist.id}
-                      className="p-2 rounded-full transition-all hover:bg-blue-500/25 disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl transition-colors hover:bg-blue-500/25 disabled:opacity-35 disabled:cursor-not-allowed"
                       aria-label="Move playlist up"
                     >
                       <ArrowUp className="w-4 h-4 text-white" />
@@ -192,7 +192,7 @@ export const PlaylistsPage: React.FC = () => {
                         void movePlaylistByStep(playlist.id, 1);
                       }}
                       disabled={orderedPlaylists[orderedPlaylists.length - 1]?.id === playlist.id}
-                      className="p-2 rounded-full transition-all hover:bg-blue-500/25 disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl transition-colors hover:bg-blue-500/25 disabled:opacity-35 disabled:cursor-not-allowed"
                       aria-label="Move playlist down"
                     >
                       <ArrowDown className="w-4 h-4 text-white" />
@@ -202,7 +202,7 @@ export const PlaylistsPage: React.FC = () => {
                         e.stopPropagation();
                         void handleRenamePlaylist(playlist);
                       }}
-                      className="p-2 hover:bg-blue-500/25 rounded-full transition-all"
+                      className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center hover:bg-blue-500/25 rounded-xl transition-colors"
                       aria-label="Rename playlist"
                     >
                       <Pencil className="w-4 h-4 text-white" />
@@ -212,7 +212,7 @@ export const PlaylistsPage: React.FC = () => {
                         e.stopPropagation();
                         void handleDuplicatePlaylist(playlist.id);
                       }}
-                      className="p-2 hover:bg-blue-500/25 rounded-full transition-all"
+                      className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center hover:bg-blue-500/25 rounded-xl transition-colors"
                       aria-label="Duplicate playlist"
                     >
                       <Copy className="w-4 h-4 text-white" />
@@ -222,18 +222,18 @@ export const PlaylistsPage: React.FC = () => {
                         e.stopPropagation();
                         handleDeletePlaylist(playlist.id);
                       }}
-                      className="p-2 hover:bg-red-500 rounded-full transition-all"
+                      className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center hover:bg-rose-500/25 rounded-xl transition-colors"
                       aria-label="Delete playlist"
                     >
                       <Trash2 className="w-4 h-4 text-white" />
                     </button>
                   </div>
                 </div>
-                <h3 className="text-white font-semibold text-lg mb-2">
+                <h3 className="text-white font-semibold text-base sm:text-lg mb-1 truncate">
                   {playlist.name}
                 </h3>
-                <p className="text-blue-100/75 text-sm">
-                  {playlist.videos.length} {playlist.videos.length === 1 ? 'video' : 'videos'}
+                <p className="text-blue-100/70 text-xs sm:text-sm tabular-nums">
+                  {playlist.videos.length} {playlist.videos.length === 1 ? 'track' : 'tracks'}
                 </p>
               </div>
             ))}
@@ -242,22 +242,24 @@ export const PlaylistsPage: React.FC = () => {
 
         {/* Create Playlist Modal */}
         {showCreateModal && (
-          <div className="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50 p-4">
-            <div className="glass-surface rounded-2xl p-8 max-w-md w-full">
-              <h3 className="text-white text-2xl font-bold mb-4">Create Playlist</h3>
+          <div className="fixed inset-0 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+            <div className="glass-surface rounded-2xl p-6 max-w-md w-full space-y-4">
+              <h3 className="text-white text-xl font-bold">Create Playlist</h3>
               <input
                 type="text"
                 value={playlistName}
                 onChange={(e) => setPlaylistName(e.target.value)}
                 placeholder="Playlist name..."
-                className="w-full bg-white/10 text-white px-4 py-3 rounded-lg mb-6 outline-none focus:ring-2 focus:ring-blue-200/40"
+                className="w-full bg-white/10 border border-blue-200/20 text-white px-4 py-2.5 rounded-xl text-base sm:text-sm outline-none focus:border-blue-300"
                 autoFocus
-                onKeyPress={(e) => e.key === 'Enter' && handleCreatePlaylist()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void handleCreatePlaylist();
+                }}
               />
               <div className="flex gap-3">
                 <button
                   onClick={handleCreatePlaylist}
-                  className="flex-1 px-4 py-2 pill-action font-medium"
+                  className="flex-1 px-4 py-2.5 min-h-[40px] rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs font-semibold transition-colors"
                 >
                   Create
                 </button>
@@ -266,7 +268,7 @@ export const PlaylistsPage: React.FC = () => {
                     setShowCreateModal(false);
                     setPlaylistName('');
                   }}
-                  className="flex-1 px-4 py-2 bg-transparent border border-blue-100/35 text-blue-100/85 hover:bg-blue-500/20 font-medium rounded-lg transition-colors"
+                  className="flex-1 px-4 py-2.5 min-h-[40px] border border-blue-100/35 text-blue-100/85 hover:bg-blue-500/20 text-xs font-medium rounded-xl transition-colors"
                 >
                   Cancel
                 </button>

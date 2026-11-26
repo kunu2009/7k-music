@@ -1,5 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { VideoCard } from '@/components/VideoCard';
 import { EmptyState } from '@/components/common';
 import { YouTubeVideo } from '@/types';
@@ -8,29 +7,19 @@ import { usePlayer } from '@/context/PlayerContext';
 import { useFavorites, usePlaylists, useRecentlyPlayed } from '@/hooks/useStorage';
 import { PlaylistPickerModal } from '@/components/PlaylistPickerModal';
 import {
-  ANDROID_APK_OPTIONS,
-  ANDROID_RELEASE_META,
-  AndroidAbi,
-  detectPreferredAndroidAbi,
-} from '@/utils/androidDownloads';
-import {
-  Cpu,
   ChevronLeft,
   ChevronRight,
   Compass,
-  Download,
   Flame,
   Music2,
   RefreshCw,
-  ShieldCheck,
-  Smartphone,
+  SlidersHorizontal,
   Sparkles,
-  TrendingUp,
+  X,
 } from 'lucide-react';
 
-const HOME_CACHE_KEY = 'home-page-cache-v2';
+const HOME_CACHE_KEY = 'home-page-cache-v3';
 const HOME_PREFERENCES_KEY = 'home-preferences-v1';
-const HOME_ONBOARDING_DONE_KEY = 'home-onboarding-done-v1';
 const HOME_NOT_INTERESTED_KEY = 'home-not-interested-v1';
 
 const HOME_GENRES = [
@@ -81,10 +70,9 @@ interface HomePreferences {
 interface HomeSection {
   id: string;
   title: string;
-  subtitle: string;
+  subtitle?: string;
   icon: React.ReactNode;
   videos: YouTubeVideo[];
-  reasonChips?: string[];
 }
 
 interface HomeNotInterested {
@@ -95,9 +83,7 @@ interface HomeNotInterested {
 function dedupeVideos(videos: YouTubeVideo[]) {
   const seen = new Set<string>();
   return videos.filter((video) => {
-    if (seen.has(video.id)) {
-      return false;
-    }
+    if (seen.has(video.id)) return false;
     seen.add(video.id);
     return true;
   });
@@ -119,11 +105,19 @@ function topN(values: string[], count: number) {
 }
 
 function compactTitle(title: string) {
-  return title.split(/[\-|\|•]/)[0]?.trim() || title.trim();
+  return title.split(/[-|•]/)[0]?.trim() || title.trim();
 }
 
 function normalizeChannel(channelTitle: string) {
   return channelTitle.toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+function isHiddenVideo(video: YouTubeVideo, rules: HomeNotInterested) {
+  return rules.videoIds.includes(video.id) || rules.channels.includes(normalizeChannel(video.channelTitle));
+}
+
+function filterHiddenVideos(videos: YouTubeVideo[], rules: HomeNotInterested) {
+  return videos.filter((video) => !isHiddenVideo(video, rules));
 }
 
 function PreferenceChip({
@@ -139,10 +133,10 @@ function PreferenceChip({
     <button
       type="button"
       onClick={onToggle}
-      className={`px-4 py-2 rounded-full text-sm transition-all border ${
+      className={`px-3.5 py-2 rounded-xl text-xs font-medium transition-colors border whitespace-nowrap ${
         selected
-          ? 'bg-blue-100 text-slate-900 border-blue-100'
-          : 'bg-blue-500/10 text-blue-100 border-blue-200/20 hover:bg-blue-500/20'
+          ? 'bg-blue-100 text-slate-950 border-blue-100'
+          : 'bg-white/5 text-blue-100/85 border-blue-200/15 hover:bg-white/10'
       }`}
     >
       {label}
@@ -150,14 +144,14 @@ function PreferenceChip({
   );
 }
 
-function HomeOnboardingModal({
+function TasteModal({
   open,
   loading,
   draft,
   onToggleGenre,
   onToggleArtist,
   onToggleSong,
-  onSkip,
+  onClose,
   onSave,
 }: {
   open: boolean;
@@ -166,25 +160,32 @@ function HomeOnboardingModal({
   onToggleGenre: (genre: string) => void;
   onToggleArtist: (artist: string) => void;
   onToggleSong: (song: string) => void;
-  onSkip: () => void;
+  onClose: () => void;
   onSave: () => void;
 }) {
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm px-4 py-8 overflow-y-auto">
-      <div className="max-w-3xl mx-auto glass-surface rounded-3xl border border-blue-200/20 p-6 md:p-8">
-        <div className="flex items-center gap-3 mb-3">
-          <Sparkles className="w-6 h-6 text-blue-100" />
-          <h3 className="text-2xl md:text-3xl font-bold text-white">Make Home Yours</h3>
+    <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm px-4 py-8 overflow-y-auto flex items-start md:items-center justify-center">
+      <div className="w-full max-w-2xl glass-surface rounded-3xl p-6 md:p-7 space-y-6">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Sparkles className="w-5 h-5 text-blue-200" />
+            <h3 className="text-xl font-bold text-white">Taste Profile</h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close taste profile"
+            className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl hover:bg-white/10 text-blue-100/75"
+          >
+            <X className="w-5 h-5" />
+          </button>
         </div>
-        <p className="text-blue-100/75 mb-8">
-          Pick your genres and artists once. We will shape your recommendations around them.
-        </p>
 
-        <div className="space-y-6">
+        <div className="space-y-5">
           <section>
-            <h4 className="text-white font-semibold mb-3">Select Genres</h4>
+            <h4 className="text-xs font-semibold text-blue-100/70 mb-2.5">Genres</h4>
             <div className="flex flex-wrap gap-2">
               {HOME_GENRES.map((genre) => (
                 <PreferenceChip
@@ -198,7 +199,7 @@ function HomeOnboardingModal({
           </section>
 
           <section>
-            <h4 className="text-white font-semibold mb-3">Select Artists</h4>
+            <h4 className="text-xs font-semibold text-blue-100/70 mb-2.5">Artists</h4>
             <div className="flex flex-wrap gap-2">
               {HOME_ARTISTS.map((artist) => (
                 <PreferenceChip
@@ -212,7 +213,7 @@ function HomeOnboardingModal({
           </section>
 
           <section>
-            <h4 className="text-white font-semibold mb-3">Pick Favorite Songs</h4>
+            <h4 className="text-xs font-semibold text-blue-100/70 mb-2.5">Songs</h4>
             <div className="flex flex-wrap gap-2">
               {HOME_SONGS.map((song) => (
                 <PreferenceChip
@@ -226,22 +227,22 @@ function HomeOnboardingModal({
           </section>
         </div>
 
-        <div className="mt-8 flex flex-wrap items-center gap-3">
+        <div className="flex items-center justify-end gap-3 pt-2 border-t border-white/10">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={loading}
+            className="px-4 py-2 rounded-xl text-sm text-blue-100/80 hover:bg-white/10 transition-colors"
+          >
+            Cancel
+          </button>
           <button
             type="button"
             onClick={onSave}
             disabled={loading}
-            className="pill-action px-6 py-3 font-semibold disabled:opacity-60"
+            className="px-5 py-2 rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-sm font-semibold transition-colors disabled:opacity-60"
           >
-            {loading ? 'Saving...' : 'Save Preferences'}
-          </button>
-          <button
-            type="button"
-            onClick={onSkip}
-            disabled={loading}
-            className="px-5 py-3 rounded-full border border-blue-200/30 text-blue-100/90 hover:bg-blue-500/15 transition disabled:opacity-60"
-          >
-            Skip for Now
+            {loading ? 'Updating…' : 'Apply'}
           </button>
         </div>
       </div>
@@ -270,88 +271,81 @@ function HorizontalVideoRail({
   onAddToPlaylist: (video: YouTubeVideo) => void;
   onNotInterested?: (video: YouTubeVideo) => void;
 }) {
-  const scrollContainerId = `rail-${section.id}`;
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   const scrollByAmount = (direction: 'left' | 'right') => {
-    const node = document.getElementById(scrollContainerId);
+    const node = scrollContainerRef.current;
     if (!node) return;
-    const amount = direction === 'left' ? -560 : 560;
-    node.scrollBy({ left: amount, behavior: 'smooth' });
+    node.scrollBy({ left: direction === 'left' ? -540 : 540, behavior: 'smooth' });
   };
 
+  if (!loading && section.videos.length === 0) {
+    return null;
+  }
+
   return (
-    <section className="mb-10">
-      <div className="flex items-center justify-between gap-3 mb-4">
-        <div>
-          <h3 className="text-white text-xl md:text-2xl font-bold flex items-center gap-2">
-            {section.icon}
-            {section.title}
-          </h3>
-          <p className="text-blue-100/70 text-sm mt-1">{section.subtitle}</p>
-          {!!section.reasonChips?.length && (
-            <div className="mt-3 flex flex-wrap gap-2">
-              {section.reasonChips.map((chip) => (
-                <span
-                  key={`${section.id}-${chip}`}
-                  className="text-[11px] px-2.5 py-1 rounded-full border border-blue-200/30 text-blue-100/85 bg-blue-500/10"
-                >
-                  Because you liked {chip}
-                </span>
-              ))}
-            </div>
+    <section className="mb-8 sm:mb-9 min-w-0">
+      <div className="flex items-center justify-between gap-2 sm:gap-3 mb-3.5 min-w-0">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-white text-lg sm:text-xl font-semibold flex items-center gap-2 min-w-0">
+            <span className="shrink-0">{section.icon}</span>
+            <span className="truncate">{section.title}</span>
+          </h2>
+          {section.subtitle && (
+            <p className="text-blue-100/60 text-xs mt-0.5 truncate">{section.subtitle}</p>
           )}
         </div>
 
-        <div className="hidden sm:flex items-center gap-2">
-          {onToggleShowAll && (
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onToggleShowAll && section.videos.length > 0 && (
             <button
               type="button"
               onClick={onToggleShowAll}
-              className="px-4 py-2 rounded-full border border-blue-200/25 text-xs text-blue-100/90 hover:bg-blue-500/20 transition"
+              className="px-2.5 sm:px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-medium text-blue-100/80 hover:text-white hover:bg-white/10 transition-colors whitespace-nowrap"
             >
-              {showAll ? 'Show Less' : 'See All'}
+              {showAll ? 'Collapse' : 'See All'}
             </button>
           )}
-          <button
-            type="button"
-            aria-label={`Scroll ${section.title} left`}
-            onClick={() => scrollByAmount('left')}
-            className="w-10 h-10 rounded-full border border-blue-200/25 text-blue-100/90 hover:bg-blue-500/20 transition inline-flex items-center justify-center"
-          >
-            <ChevronLeft className="w-5 h-5" />
-          </button>
-          <button
-            type="button"
-            aria-label={`Scroll ${section.title} right`}
-            onClick={() => scrollByAmount('right')}
-            className="w-10 h-10 rounded-full border border-blue-200/25 text-blue-100/90 hover:bg-blue-500/20 transition inline-flex items-center justify-center"
-          >
-            <ChevronRight className="w-5 h-5" />
-          </button>
+          {!showAll && section.videos.length > 0 && (
+            <div className="hidden sm:flex items-center gap-1">
+              <button
+                type="button"
+                aria-label={`Scroll ${section.title} left`}
+                onClick={() => scrollByAmount('left')}
+                className="w-8 h-8 rounded-lg border border-blue-200/15 text-blue-100/80 hover:bg-white/10 transition-colors inline-flex items-center justify-center"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                aria-label={`Scroll ${section.title} right`}
+                onClick={() => scrollByAmount('right')}
+                className="w-8 h-8 rounded-lg border border-blue-200/15 text-blue-100/80 hover:bg-white/10 transition-colors inline-flex items-center justify-center"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
-      {loading ? (
-        <div className="flex gap-4 overflow-x-hidden">
+      {loading && section.videos.length === 0 ? (
+        <div className="flex gap-3 sm:gap-4 overflow-x-hidden">
           {Array.from({ length: 4 }).map((_, index) => (
             <div
               key={index}
-              className="min-w-[260px] sm:min-w-[290px] glass-surface rounded-2xl overflow-hidden animate-pulse"
+              className="w-[66vw] min-w-[205px] max-w-[252px] sm:w-[252px] shrink-0 glass-surface rounded-2xl overflow-hidden animate-pulse"
             >
               <div className="aspect-video bg-blue-200/10" />
-              <div className="p-4 space-y-2">
-                <div className="h-4 bg-blue-200/10 rounded w-full" />
-                <div className="h-4 bg-blue-200/10 rounded w-3/4" />
+              <div className="p-3 sm:p-3.5 space-y-2">
+                <div className="h-4 bg-blue-200/10 rounded w-5/6" />
+                <div className="h-3 bg-blue-200/10 rounded w-1/2" />
               </div>
             </div>
           ))}
         </div>
-      ) : section.videos.length === 0 ? (
-        <div className="glass-surface rounded-2xl px-5 py-8 text-blue-100/70 text-sm">
-          Nothing here yet. Try refreshing home feed.
-        </div>
       ) : showAll ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-4">
           {section.videos.map((video) => (
             <VideoCard
               key={`${section.id}-${video.id}`}
@@ -366,11 +360,14 @@ function HorizontalVideoRail({
         </div>
       ) : (
         <div
-          id={scrollContainerId}
-          className="flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory"
+          ref={scrollContainerRef}
+          className="flex gap-3 sm:gap-4 overflow-x-auto pb-2 snap-x snap-mandatory scrollbar-hide"
         >
           {section.videos.map((video) => (
-            <div key={`${section.id}-${video.id}`} className="min-w-[260px] sm:min-w-[290px] snap-start">
+            <div
+              key={`${section.id}-${video.id}`}
+              className="w-[66vw] min-w-[205px] max-w-[252px] sm:w-[252px] snap-start shrink-0"
+            >
               <VideoCard
                 video={video}
                 onPlay={() => onPlay(video, section.videos)}
@@ -387,171 +384,200 @@ function HorizontalVideoRail({
   );
 }
 
+interface HomeStoredCache {
+  trending?: YouTubeVideo[];
+  latest?: YouTubeVideo[];
+  becausePlayed?: YouTubeVideo[];
+  recommended?: YouTubeVideo[];
+  cachedAt?: number;
+}
+
+function readInitialNotInterested(): HomeNotInterested {
+  try {
+    const raw = localStorage.getItem(HOME_NOT_INTERESTED_KEY);
+    if (!raw) return { videoIds: [], channels: [] };
+    const parsed = JSON.parse(raw) as HomeNotInterested;
+    if (Array.isArray(parsed.videoIds) && Array.isArray(parsed.channels)) {
+      return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return { videoIds: [], channels: [] };
+}
+
+function readInitialPreferences(): HomePreferences | null {
+  try {
+    const raw = localStorage.getItem(HOME_PREFERENCES_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as HomePreferences;
+    if (
+      Array.isArray(parsed.genres) &&
+      Array.isArray(parsed.artists) &&
+      Array.isArray(parsed.songs)
+    ) {
+      return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function readInitialHomeCache(): HomeStoredCache | null {
+  try {
+    const raw = localStorage.getItem(HOME_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as HomeStoredCache;
+    if (
+      (Array.isArray(parsed.trending) && parsed.trending.length > 0) ||
+      (Array.isArray(parsed.recommended) && parsed.recommended.length > 0)
+    ) {
+      return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 export const HomePage: React.FC = () => {
-  const [trendingVideos, setTrendingVideos] = useState<YouTubeVideo[]>([]);
-  const [featuredVideos, setFeaturedVideos] = useState<YouTubeVideo[]>([]);
-  const [latestVideos, setLatestVideos] = useState<YouTubeVideo[]>([]);
-  const [becausePlayedVideos, setBecausePlayedVideos] = useState<YouTubeVideo[]>([]);
-  const [recommendedVideos, setRecommendedVideos] = useState<YouTubeVideo[]>([]);
-  const [recommendationChips, setRecommendationChips] = useState<string[]>([]);
+  const initialRulesRef = useRef<HomeNotInterested>(readInitialNotInterested());
+  const initialCacheRef = useRef<HomeStoredCache | null>(readInitialHomeCache());
+  const initialPrefsRef = useRef<HomePreferences | null>(readInitialPreferences());
+
+  const [trendingVideos, setTrendingVideos] = useState<YouTubeVideo[]>(() =>
+    filterHiddenVideos(initialCacheRef.current?.trending || [], initialRulesRef.current)
+  );
+  const [latestVideos, setLatestVideos] = useState<YouTubeVideo[]>(() =>
+    filterHiddenVideos(initialCacheRef.current?.latest || [], initialRulesRef.current)
+  );
+  const [becausePlayedVideos, setBecausePlayedVideos] = useState<YouTubeVideo[]>(() =>
+    filterHiddenVideos(initialCacheRef.current?.becausePlayed || [], initialRulesRef.current)
+  );
+  const [recommendedVideos, setRecommendedVideos] = useState<YouTubeVideo[]>(() =>
+    filterHiddenVideos(initialCacheRef.current?.recommended || [], initialRulesRef.current)
+  );
+  const [recommendationLabel, setRecommendationLabel] = useState<string>('');
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({});
-  const [preferences, setPreferences] = useState<HomePreferences | null>(null);
-  const [draftPreferences, setDraftPreferences] = useState<HomePreferences>({ genres: [], artists: [], songs: [] });
-  const [showOnboarding, setShowOnboarding] = useState(false);
+  const [preferences, setPreferences] = useState<HomePreferences | null>(initialPrefsRef.current);
+  const [draftPreferences, setDraftPreferences] = useState<HomePreferences>(
+    initialPrefsRef.current || {
+      genres: [],
+      artists: [],
+      songs: [],
+    }
+  );
+  const [showTasteModal, setShowTasteModal] = useState(false);
   const [selectedVideoForPlaylist, setSelectedVideoForPlaylist] = useState<YouTubeVideo | null>(null);
-  const [notInterested, setNotInterested] = useState<HomeNotInterested>({ videoIds: [], channels: [] });
-  const [loading, setLoading] = useState(true);
+  const [notInterested, setNotInterested] = useState<HomeNotInterested>(initialRulesRef.current);
+  const [loading, setLoading] = useState<boolean>(!initialCacheRef.current);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  
+
   const { playVideo } = usePlayer();
-  const { favorites, addFavorite, removeFavorite, isFavorite } = useFavorites();
-  const { recentlyPlayed } = useRecentlyPlayed();
+  const { favorites, loading: favoritesLoading, addFavorite, removeFavorite, isFavorite } = useFavorites();
+  const { recentlyPlayed, loading: recentLoading } = useRecentlyPlayed();
   const { playlists, addToPlaylist, createPlaylist } = usePlaylists();
 
-  const isHiddenVideo = (video: YouTubeVideo, rules = notInterested) =>
-    rules.videoIds.includes(video.id) || rules.channels.includes(normalizeChannel(video.channelTitle));
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const lastPersonalizedKeyRef = useRef<string>('');
+  const loadHomeSectionsRef = useRef<
+    (options?: {
+      nextPreferences?: HomePreferences | null;
+      refreshRecommendedOnly?: boolean;
+      forceSpinner?: boolean;
+    }) => Promise<void>
+  >(async () => {});
 
-  const filterHiddenVideos = (videos: YouTubeVideo[], rules = notInterested) =>
-    videos.filter((video) => !isHiddenVideo(video, rules));
+  const sections = useMemo<HomeSection[]>(() => {
+    const recentReason = topN(
+      recentlyPlayed.slice(0, 6).map((video) => compactTitle(video.title)),
+      2
+    ).join(' · ');
 
-  const recommendedAbi = useMemo<AndroidAbi>(() => {
-    if (typeof navigator === 'undefined') {
-      return 'arm64-v8a';
-    }
-    return detectPreferredAndroidAbi(navigator.userAgent || '');
-  }, []);
-
-  const recommendedApk = useMemo(
-    () => ANDROID_APK_OPTIONS.find((option) => option.abi === recommendedAbi) || ANDROID_APK_OPTIONS[0],
-    [recommendedAbi]
-  );
-
-  const sections = useMemo<HomeSection[]>(
-    () => [
+    const list: HomeSection[] = [
       {
         id: 'for-you',
         title: 'For You',
-        subtitle: preferences
-          ? 'Personalized from your favorite artists and genres'
-          : 'Save preferences to get tailored recommendations',
-        icon: <Sparkles className="w-5 h-5 text-blue-100" />,
+        subtitle: recommendationLabel || undefined,
+        icon: <Sparkles className="w-4 h-4 text-blue-200" />,
         videos: recommendedVideos,
-        reasonChips: recommendationChips,
       },
-      {
+    ];
+
+    if (becausePlayedVideos.length > 0) {
+      list.push({
         id: 'because-played',
         title: 'Because You Played',
-        subtitle: recentlyPlayed.length > 0
-          ? 'More tracks related to your latest listening'
-          : 'Play some tracks to unlock related recommendations',
-        icon: <Sparkles className="w-5 h-5 text-cyan-100" />,
+        subtitle: recentReason || undefined,
+        icon: <Music2 className="w-4 h-4 text-sky-200" />,
         videos: becausePlayedVideos,
-        reasonChips: topN(recentlyPlayed.slice(0, 6).map((video) => compactTitle(video.title)), 3),
-      },
+      });
+    }
+
+    list.push(
       {
         id: 'trending',
-        title: 'Trending Right Now',
-        subtitle: 'Most popular tracks people are playing today',
-        icon: <Flame className="w-5 h-5 text-amber-300" />,
+        title: 'Trending',
+        icon: <Flame className="w-4 h-4 text-amber-300" />,
         videos: trendingVideos,
       },
       {
         id: 'latest',
-        title: 'Latest Releases',
-        subtitle: 'Fresh drops and newly published songs',
-        icon: <Compass className="w-5 h-5 text-cyan-200" />,
+        title: 'New Releases',
+        icon: <Compass className="w-4 h-4 text-cyan-200" />,
         videos: latestVideos,
-      },
-      {
-        id: 'featured',
-        title: 'Featured Picks',
-        subtitle: 'Curated hits, performances, and official videos',
-        icon: <TrendingUp className="w-5 h-5 text-blue-200" />,
-        videos: featuredVideos,
-      },
-    ],
-    [becausePlayedVideos, featuredVideos, latestVideos, preferences, recommendationChips, recommendedVideos, recentlyPlayed, trendingVideos]
-  );
+      }
+    );
+
+    return list;
+  }, [
+    becausePlayedVideos,
+    latestVideos,
+    recommendationLabel,
+    recommendedVideos,
+    recentlyPlayed,
+    trendingVideos,
+  ]);
 
   useEffect(() => {
-    try {
-      const storedNotInterested = localStorage.getItem(HOME_NOT_INTERESTED_KEY);
-      if (storedNotInterested) {
-        const parsedNotInterested = JSON.parse(storedNotInterested) as HomeNotInterested;
-        if (Array.isArray(parsedNotInterested.videoIds) && Array.isArray(parsedNotInterested.channels)) {
-          setNotInterested(parsedNotInterested);
-        }
-      }
+    const hasFreshCache =
+      initialCacheRef.current?.cachedAt &&
+      Date.now() - initialCacheRef.current.cachedAt < 1000 * 60 * 5;
 
-      const cached = localStorage.getItem(HOME_CACHE_KEY);
-      if (cached) {
-        const parsed = JSON.parse(cached) as {
-          trending?: YouTubeVideo[];
-          latest?: YouTubeVideo[];
-          featured?: YouTubeVideo[];
-          becausePlayed?: YouTubeVideo[];
-          recommended?: YouTubeVideo[];
-        };
-
-        if (Array.isArray(parsed.trending) && parsed.trending.length > 0) {
-          const activeRules = storedNotInterested
-            ? (JSON.parse(storedNotInterested) as HomeNotInterested)
-            : { videoIds: [], channels: [] };
-          setTrendingVideos(filterHiddenVideos(parsed.trending, activeRules));
-          setLatestVideos(filterHiddenVideos(parsed.latest || [], activeRules));
-          setFeaturedVideos(filterHiddenVideos(parsed.featured || [], activeRules));
-          setBecausePlayedVideos(filterHiddenVideos(parsed.becausePlayed || [], activeRules));
-          setRecommendedVideos(filterHiddenVideos(parsed.recommended || [], activeRules));
-          setLoading(false);
-        }
-      }
-    } catch (cacheError) {
-      console.error('Failed to read home cache:', cacheError);
+    if (!hasFreshCache) {
+      void loadHomeSectionsRef.current({ forceSpinner: !initialCacheRef.current });
     }
 
-    try {
-      const storedPreferences = localStorage.getItem(HOME_PREFERENCES_KEY);
-      const onboardingDone = localStorage.getItem(HOME_ONBOARDING_DONE_KEY) === '1';
-      if (storedPreferences) {
-        const parsedPreferences = JSON.parse(storedPreferences) as HomePreferences;
-        if (
-          Array.isArray(parsedPreferences.genres) &&
-          Array.isArray(parsedPreferences.artists) &&
-          Array.isArray(parsedPreferences.songs)
-        ) {
-          setPreferences(parsedPreferences);
-          setDraftPreferences(parsedPreferences);
-        }
-      } else if (!onboardingDone) {
-        setShowOnboarding(true);
-      }
-    } catch {
-      setShowOnboarding(true);
-    }
-
-    loadHomeSections();
+    return () => {
+      abortControllerRef.current?.abort();
+    };
   }, []);
 
   useEffect(() => {
-    if (!error) {
-      return;
-    }
-
+    if (!error) return;
     const onReconnect = () => {
-      loadHomeSections();
+      void loadHomeSectionsRef.current({ forceSpinner: true });
     };
-
     window.addEventListener('online', onReconnect);
     return () => window.removeEventListener('online', onReconnect);
   }, [error]);
 
   useEffect(() => {
-    if (favorites.length === 0 && recentlyPlayed.length === 0) {
-      return;
-    }
+    if (favoritesLoading || recentLoading) return;
+    if (favorites.length === 0 && recentlyPlayed.length === 0) return;
 
-    loadHomeSections(undefined, true);
-  }, [favorites, recentlyPlayed]);
+    const fingerprint = [
+      favorites.slice(0, 4).map((v) => v.id).join(','),
+      recentlyPlayed.slice(0, 4).map((v) => v.id).join(','),
+    ].join('|');
+
+    if (fingerprint === lastPersonalizedKeyRef.current) return;
+    lastPersonalizedKeyRef.current = fingerprint;
+
+    void loadHomeSectionsRef.current({ refreshRecommendedOnly: true });
+  }, [favorites, favoritesLoading, recentlyPlayed, recentLoading]);
 
   const getRecommendationSignals = (activePreferences: HomePreferences | null) => {
     const preferenceSignals = [
@@ -561,13 +587,13 @@ export const HomePage: React.FC = () => {
     ];
 
     const favoriteSignals = [
-      ...favorites.slice(0, 8).map((video) => video.channelTitle),
-      ...favorites.slice(0, 8).map((video) => compactTitle(video.title)),
+      ...favorites.slice(0, 6).map((video) => video.channelTitle),
+      ...favorites.slice(0, 6).map((video) => compactTitle(video.title)),
     ];
 
     const recentSignals = [
-      ...recentlyPlayed.slice(0, 8).map((video) => video.channelTitle),
-      ...recentlyPlayed.slice(0, 8).map((video) => compactTitle(video.title)),
+      ...recentlyPlayed.slice(0, 6).map((video) => video.channelTitle),
+      ...recentlyPlayed.slice(0, 6).map((video) => compactTitle(video.title)),
     ];
 
     const weighted = [
@@ -577,110 +603,124 @@ export const HomePage: React.FC = () => {
       ...recentSignals,
     ];
 
-    const topSignals = topN(weighted, 4);
     return {
-      topSignals,
-      explainability: topN([...preferenceSignals, ...favoriteSignals, ...recentSignals], 3),
+      topSignals: topN(weighted, 4),
+      explainability: topN([...preferenceSignals, ...favoriteSignals, ...recentSignals], 2).join(' · '),
     };
   };
 
   const buildRecommendedQuery = (activePreferences: HomePreferences | null) => {
     const { topSignals } = getRecommendationSignals(activePreferences);
-
     if (topSignals.length > 0) {
       return `${topSignals.join(' ')} official music`;
     }
-
-    if (!activePreferences) {
-      return 'best music mix 2026';
-    }
-
-    const genreQuery = activePreferences.genres.slice(0, 2).join(' ');
-    const artistQuery = activePreferences.artists.slice(0, 2).join(' ');
-    const songQuery = activePreferences.songs.slice(0, 2).join(' ');
-    const composite = `${genreQuery} ${artistQuery} ${songQuery}`.trim();
-
-    return composite ? `${composite} official music` : 'best music mix 2026';
+    return 'best music mix 2026 official';
   };
 
   const buildBecausePlayedVideos = async () => {
-    const seedVideos = dedupeVideos([...recentlyPlayed.slice(0, 3), ...favorites.slice(0, 2)]).slice(0, 3);
+    const seedVideos = dedupeVideos([...recentlyPlayed.slice(0, 2), ...favorites.slice(0, 1)]).slice(0, 2);
+    if (seedVideos.length === 0) return [] as YouTubeVideo[];
 
-    if (seedVideos.length === 0) {
-      return [] as YouTubeVideo[];
-    }
-
-    const related = await Promise.all(seedVideos.map((video) => youtubeApi.getRelatedVideos(video.id, 8)));
-    const flattened = dedupeVideos(related.flat());
+    const related = await Promise.all(
+      seedVideos.map((video) => youtubeApi.getRelatedVideos(video.id, 8).catch(() => []))
+    );
     const seedIds = new Set(seedVideos.map((video) => video.id));
-    return flattened.filter((video) => !seedIds.has(video.id)).slice(0, 16);
+    return dedupeVideos(related.flat())
+      .filter((video) => !seedIds.has(video.id))
+      .slice(0, 12);
   };
 
-  const loadHomeSections = async (
-    nextPreferences?: HomePreferences | null,
-    refreshRecommendedOnly = false
-  ) => {
-    const activePreferences = nextPreferences !== undefined ? nextPreferences : preferences;
+  const loadHomeSections = async (options?: {
+    nextPreferences?: HomePreferences | null;
+    refreshRecommendedOnly?: boolean;
+    forceSpinner?: boolean;
+  }) => {
+    const activePreferences = options?.nextPreferences !== undefined ? options.nextPreferences : preferences;
+    const refreshRecommendedOnly = !!options?.refreshRecommendedOnly;
     const { explainability } = getRecommendationSignals(activePreferences);
     const activeRules = notInterested;
 
-    try {
-      setLoading(true);
-      setError(null);
+    const hasExistingContent =
+      trendingVideos.length > 0 || recommendedVideos.length > 0 || latestVideos.length > 0;
 
-      const recommended = await youtubeApi.searchMusicVideos(buildRecommendedQuery(activePreferences), 16);
-      const becausePlayed = await buildBecausePlayedVideos();
-      setRecommendationChips(explainability);
-      setBecausePlayedVideos(filterHiddenVideos(becausePlayed, activeRules));
+    if (!refreshRecommendedOnly) {
+      abortControllerRef.current?.abort();
+    }
+    const controller = new AbortController();
+    if (!refreshRecommendedOnly) {
+      abortControllerRef.current = controller;
+    }
+
+    try {
+      if (options?.forceSpinner || !hasExistingContent) {
+        setLoading(true);
+      }
+      if (!refreshRecommendedOnly) {
+        setRefreshing(true);
+      }
+      setError(null);
+      setRecommendationLabel(explainability);
 
       if (refreshRecommendedOnly) {
-        const normalizedRecommendedOnly = activePreferences
-          ? dedupeVideos(recommended)
-          : dedupeVideos(recommended).slice(0, 10);
-        setRecommendedVideos(filterHiddenVideos(normalizedRecommendedOnly, activeRules));
+        const [recommended, becausePlayed] = await Promise.all([
+          youtubeApi.searchMusicVideos(buildRecommendedQuery(activePreferences), 12),
+          buildBecausePlayedVideos(),
+        ]);
+        const normalizedRecommended = dedupeVideos(recommended).slice(0, 12);
+        const filteredRec = filterHiddenVideos(normalizedRecommended, activeRules);
+        const filteredPlayed = filterHiddenVideos(becausePlayed, activeRules);
+        if (filteredRec.length > 0) {
+          setRecommendedVideos(filteredRec);
+        }
+        if (filteredPlayed.length > 0) {
+          setBecausePlayedVideos(filteredPlayed);
+        }
         return;
       }
 
-      const [trending, latest, featured] = await Promise.all([
-        youtubeApi.getTrendingMusicVideos(16),
-        youtubeApi.searchMusicVideos('new music releases 2026 official', 16),
-        youtubeApi.searchMusicVideos('featured music videos live performance', 16),
+      const [feed, becausePlayed] = await Promise.all([
+        youtubeApi.getHomeFeed(buildRecommendedQuery(activePreferences), 12, controller.signal),
+        buildBecausePlayedVideos(),
       ]);
 
-      const normalizedLatest = [...latest].sort(
-        (a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime()
-      );
+      if (controller.signal.aborted) return;
 
-      const normalizedRecommended = activePreferences
-        ? dedupeVideos(recommended)
-        : dedupeVideos(recommended).slice(0, 10);
+      const normalizedRecommended = dedupeVideos(feed.recommended || []).slice(0, 12);
+      const normalizedTrending = dedupeVideos(feed.trending || []);
+      const normalizedLatest = dedupeVideos(feed.latest || []);
 
-      setTrendingVideos(filterHiddenVideos(dedupeVideos(trending), activeRules));
-      setLatestVideos(filterHiddenVideos(dedupeVideos(normalizedLatest), activeRules));
-      setFeaturedVideos(filterHiddenVideos(dedupeVideos(featured), activeRules));
+      setTrendingVideos(filterHiddenVideos(normalizedTrending, activeRules));
+      setLatestVideos(filterHiddenVideos(normalizedLatest, activeRules));
       setBecausePlayedVideos(filterHiddenVideos(becausePlayed, activeRules));
       setRecommendedVideos(filterHiddenVideos(normalizedRecommended, activeRules));
 
-      localStorage.setItem(
-        HOME_CACHE_KEY,
-        JSON.stringify({
-          trending: dedupeVideos(trending),
-          latest: dedupeVideos(normalizedLatest),
-          featured: dedupeVideos(featured),
-          becausePlayed,
-          recommended: normalizedRecommended,
-          cachedAt: Date.now(),
-        })
-      );
+      if (normalizedTrending.length > 0 || normalizedRecommended.length > 0) {
+        localStorage.setItem(
+          HOME_CACHE_KEY,
+          JSON.stringify({
+            trending: normalizedTrending,
+            latest: normalizedLatest,
+            becausePlayed,
+            recommended: normalizedRecommended,
+            cachedAt: Date.now(),
+          })
+        );
+      }
     } catch (err) {
+      if ((err as Error)?.name === 'AbortError') return;
       console.error('Error loading home feed:', err);
-      if (trendingVideos.length === 0 && featuredVideos.length === 0 && latestVideos.length === 0) {
-        setError('Failed to load home feed. Please check your connection and try again.');
+      if (!hasExistingContent) {
+        setError('Unable to load music right now. Check your connection and try again.');
       }
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   };
+
+  loadHomeSectionsRef.current = loadHomeSections;
 
   const handlePlay = (video: YouTubeVideo, queue: YouTubeVideo[]) => {
     playVideo(video, queue);
@@ -694,10 +734,6 @@ export const HomePage: React.FC = () => {
     }
   };
 
-  const handleAddToPlaylist = async (video: YouTubeVideo) => {
-    setSelectedVideoForPlaylist(video);
-  };
-
   const handleNotInterested = (video: YouTubeVideo) => {
     const next: HomeNotInterested = {
       videoIds: [...new Set([...notInterested.videoIds, video.id])],
@@ -709,131 +745,77 @@ export const HomePage: React.FC = () => {
 
     setTrendingVideos((prev) => prev.filter((item) => !isHiddenVideo(item, next)));
     setLatestVideos((prev) => prev.filter((item) => !isHiddenVideo(item, next)));
-    setFeaturedVideos((prev) => prev.filter((item) => !isHiddenVideo(item, next)));
     setBecausePlayedVideos((prev) => prev.filter((item) => !isHiddenVideo(item, next)));
     setRecommendedVideos((prev) => prev.filter((item) => !isHiddenVideo(item, next)));
   };
 
   const handleResetNotInterested = () => {
-    const cleared = { videoIds: [], channels: [] };
-    setNotInterested(cleared);
+    setNotInterested({ videoIds: [], channels: [] });
     localStorage.removeItem(HOME_NOT_INTERESTED_KEY);
-    loadHomeSections();
-  };
-
-  const handleSelectPlaylist = async (playlistId: string) => {
-    if (!selectedVideoForPlaylist) return;
-    await addToPlaylist(playlistId, selectedVideoForPlaylist);
-  };
-
-  const handleCreateAndAdd = async (playlistName: string) => {
-    if (!selectedVideoForPlaylist) return;
-    const created = await createPlaylist(playlistName);
-    if (created) {
-      await addToPlaylist(created.id, selectedVideoForPlaylist);
-    }
+    void loadHomeSections({ forceSpinner: true });
   };
 
   const togglePreference = (list: string[], item: string) =>
     list.includes(item) ? list.filter((value) => value !== item) : [...list, item];
 
-  const handleToggleGenre = (genre: string) => {
-    setDraftPreferences((prev) => ({
-      ...prev,
-      genres: togglePreference(prev.genres, genre),
-    }));
-  };
-
-  const handleToggleArtist = (artist: string) => {
-    setDraftPreferences((prev) => ({
-      ...prev,
-      artists: togglePreference(prev.artists, artist),
-    }));
-  };
-
-  const handleToggleSong = (song: string) => {
-    setDraftPreferences((prev) => ({
-      ...prev,
-      songs: togglePreference(prev.songs, song),
-    }));
-  };
-
   const handleSavePreferences = async () => {
     localStorage.setItem(HOME_PREFERENCES_KEY, JSON.stringify(draftPreferences));
-    localStorage.setItem(HOME_ONBOARDING_DONE_KEY, '1');
     setPreferences(draftPreferences);
-    setShowOnboarding(false);
-    await loadHomeSections(draftPreferences);
+    setShowTasteModal(false);
+    await loadHomeSections({ nextPreferences: draftPreferences, forceSpinner: false });
   };
-
-  const handleSkipOnboarding = () => {
-    localStorage.setItem(HOME_ONBOARDING_DONE_KEY, '1');
-    setShowOnboarding(false);
-  };
-
-  const hasPersonalization = Boolean(
-    preferences &&
-      (preferences.genres.length > 0 || preferences.artists.length > 0 || preferences.songs.length > 0)
-  );
 
   return (
-    <div className="app-page">
-      <div className="container mx-auto px-4">
-        <div className="mb-8 glass-surface rounded-3xl p-6 md:p-8 border border-blue-200/15">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-3 mb-3">
-                <TrendingUp className="w-8 h-8 text-blue-200" />
-                <h2 className="text-3xl font-bold text-white">Discover Your Sound</h2>
-              </div>
-              <p className="text-blue-100/75 max-w-2xl">
-                Explore multiple live sections with trending songs, new drops, and picks shaped by your taste.
-              </p>
-            </div>
+    <div className="app-page px-3.5 sm:px-6 pt-4 md:pt-7">
+      <div className="max-w-7xl mx-auto min-w-0">
+        {/* Clean, minimal Home header */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 mb-6 sm:mb-7">
+          <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Discover</h1>
 
-            <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowTasteModal(true)}
+              className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-2 min-h-[40px] rounded-xl glass-surface text-xs font-medium text-blue-100 hover:text-white transition-colors whitespace-nowrap"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>Taste</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void loadHomeSections({ forceSpinner: false })}
+              aria-label="Refresh feed"
+              className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-2 min-h-[40px] rounded-xl glass-surface text-xs font-medium text-blue-100 hover:text-white transition-colors whitespace-nowrap"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">Refresh</span>
+            </button>
+
+            {notInterested.videoIds.length > 0 && (
               <button
                 type="button"
-                onClick={() => setShowOnboarding(true)}
-                className="px-4 py-2 rounded-full border border-blue-200/30 text-sm text-blue-100/90 hover:bg-blue-500/15 transition"
+                onClick={handleResetNotInterested}
+                className="px-3 sm:px-3.5 py-2 min-h-[40px] rounded-xl glass-surface text-xs font-medium text-blue-100 hover:text-white transition-colors whitespace-nowrap"
               >
-                {hasPersonalization ? 'Edit Taste Profile' : 'Set Preferences'}
+                Reset Hidden
               </button>
-
-              <button
-                type="button"
-                onClick={() => loadHomeSections()}
-                className="px-4 py-2 rounded-full border border-blue-200/30 text-sm text-blue-100/90 hover:bg-blue-500/15 transition inline-flex items-center gap-2"
-              >
-                <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-                Refresh
-              </button>
-
-              {notInterested.videoIds.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleResetNotInterested}
-                  className="px-4 py-2 rounded-full border border-blue-200/30 text-sm text-blue-100/90 hover:bg-blue-500/15 transition"
-                >
-                  Reset Hidden
-                </button>
-              )}
-            </div>
+            )}
           </div>
         </div>
 
         {error ? (
           <EmptyState
-            icon={<Music2 className="w-16 h-16" />}
-            title="Failed to Load Home Feed"
+            icon={<Music2 className="w-12 h-12" />}
+            title="Could not load feed"
             description={error}
             action={{
-              label: 'Try Again',
-              onClick: () => loadHomeSections(),
+              label: 'Retry',
+              onClick: () => void loadHomeSections({ forceSpinner: true }),
             }}
           />
         ) : (
-          <div>
+          <div className="min-w-0">
             {sections.map((section) => (
               <HorizontalVideoRail
                 key={section.id}
@@ -849,126 +831,36 @@ export const HomePage: React.FC = () => {
                 onPlay={handlePlay}
                 onFavorite={handleFavorite}
                 isFavorite={isFavorite}
-                onAddToPlaylist={handleAddToPlaylist}
+                onAddToPlaylist={(video) => setSelectedVideoForPlaylist(video)}
                 onNotInterested={handleNotInterested}
               />
             ))}
           </div>
         )}
 
-        <div className="mt-12 glass-surface rounded-2xl border border-blue-200/20 p-6">
-          <div className="flex flex-wrap items-start justify-between gap-4 mb-4">
-            <div>
-              <h3 className="text-white font-semibold mb-1 flex items-center gap-2">
-                <Smartphone className="w-5 h-5 text-blue-200" />
-                Android App Download
-              </h3>
-              <p className="text-blue-100/80 text-sm max-w-2xl">
-                Pick the APK that matches your phone architecture for a smaller install. Recommended for this device:
-                <span className="text-white font-semibold"> {recommendedApk.label}</span>.
-              </p>
-              <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-blue-100/80">
-                <span className="px-2 py-1 rounded-full border border-blue-200/25">{ANDROID_RELEASE_META.versionLabel}</span>
-                <span className="px-2 py-1 rounded-full border border-blue-200/25">{ANDROID_RELEASE_META.buildLabel}</span>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <a
-                href={recommendedApk.href}
-                download
-                className="pill-action px-5 py-2.5 text-sm font-semibold inline-flex items-center gap-2"
-              >
-                <Download className="w-4 h-4" />
-                Download Recommended APK
-              </a>
-              <Link
-                to="/downloads"
-                className="px-5 py-2.5 rounded-full border border-blue-200/30 text-sm text-blue-100/90 hover:bg-blue-500/15 transition"
-              >
-                More Download Options
-              </Link>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            {ANDROID_APK_OPTIONS.map((option) => {
-              const isRecommended = option.abi === recommendedAbi;
-              return (
-                <div
-                  key={option.abi}
-                  className={`rounded-xl border p-4 ${
-                    isRecommended
-                      ? 'border-blue-200/70 bg-blue-500/20'
-                      : 'border-blue-200/20 bg-blue-500/5'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-3 mb-2">
-                    <p className="text-white font-semibold text-sm">{option.label}</p>
-                    {isRecommended && (
-                      <span className="text-[10px] px-2 py-1 rounded-full bg-blue-100 text-slate-900 font-bold">
-                        Recommended
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-blue-100/75 text-xs mb-3">{option.description}</p>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-blue-100/85 text-xs inline-flex items-center gap-1">
-                      <Cpu className="w-3.5 h-3.5" />
-                      {option.abi}
-                    </span>
-                    <span className="text-blue-100/90 text-xs">{option.sizeLabel}</span>
-                  </div>
-                  <a
-                    href={option.href}
-                    download
-                    className="mt-3 w-full inline-flex items-center justify-center gap-2 rounded-lg border border-blue-200/30 px-3 py-2 text-xs text-blue-100/90 hover:bg-blue-500/20 transition"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    Download
-                  </a>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        <section className="mt-12 glass-surface rounded-2xl border border-blue-200/20 p-6 space-y-3">
-          <h2 className="text-white font-semibold text-xl">About 7K Music</h2>
-          <p className="text-blue-100/80 text-sm leading-7">
-            7K Music is a music discovery web app for streaming and organizing music videos in a fast, app-like
-            interface. You can search songs, browse trending videos, create playlists, and continue playback across
-            sections with queue controls.
-          </p>
-          <p className="text-blue-100/80 text-sm leading-7">
-            The app supports both web and Android users through its Progressive Web App experience and architecture-based
-            APK downloads. If you are looking for a lightweight music video player with modern controls, 7K Music offers
-            search, favorites, categories, and download guidance in one place.
-          </p>
-        </section>
-
-        {/* Legal Notice */}
-        <div className="mt-12 p-6 glass-surface rounded-2xl">
-          <h3 className="text-white font-semibold mb-2 flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-blue-200" />
-            Legal and Ethical Notice
-          </h3>
-          <p className="text-blue-100/80 text-sm">
-            All videos are streamed through the official YouTube IFrame Player API. 
-            We do not download, store, or modify any copyrighted content. 
-            All content remains on YouTube's servers and is subject to their Terms of Service. 
-            YouTube branding and controls are preserved as required.
-          </p>
-        </div>
-
-        <HomeOnboardingModal
-          open={showOnboarding}
-          loading={loading}
+        <TasteModal
+          open={showTasteModal}
+          loading={refreshing}
           draft={draftPreferences}
-          onToggleGenre={handleToggleGenre}
-          onToggleArtist={handleToggleArtist}
-          onToggleSong={handleToggleSong}
-          onSkip={handleSkipOnboarding}
+          onToggleGenre={(genre) =>
+            setDraftPreferences((prev) => ({
+              ...prev,
+              genres: togglePreference(prev.genres, genre),
+            }))
+          }
+          onToggleArtist={(artist) =>
+            setDraftPreferences((prev) => ({
+              ...prev,
+              artists: togglePreference(prev.artists, artist),
+            }))
+          }
+          onToggleSong={(song) =>
+            setDraftPreferences((prev) => ({
+              ...prev,
+              songs: togglePreference(prev.songs, song),
+            }))
+          }
+          onClose={() => setShowTasteModal(false)}
           onSave={handleSavePreferences}
         />
 
@@ -976,8 +868,17 @@ export const HomePage: React.FC = () => {
           isOpen={!!selectedVideoForPlaylist}
           playlists={playlists}
           onClose={() => setSelectedVideoForPlaylist(null)}
-          onSelectPlaylist={handleSelectPlaylist}
-          onCreateAndAdd={handleCreateAndAdd}
+          onSelectPlaylist={async (playlistId) => {
+            if (!selectedVideoForPlaylist) return;
+            await addToPlaylist(playlistId, selectedVideoForPlaylist);
+          }}
+          onCreateAndAdd={async (playlistName) => {
+            if (!selectedVideoForPlaylist) return;
+            const created = await createPlaylist(playlistName);
+            if (created) {
+              await addToPlaylist(created.id, selectedVideoForPlaylist);
+            }
+          }}
         />
       </div>
     </div>

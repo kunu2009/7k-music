@@ -1,20 +1,56 @@
 import React, { useEffect, useState } from 'react';
-import { Settings, Gauge, Wifi, Save } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import {
+  ChevronDown,
+  ChevronRight,
+  Gauge,
+  LayoutPanelLeft,
+  PanelBottom,
+  ShieldCheck,
+  Smartphone,
+  Wifi,
+} from 'lucide-react';
+import { useLayout, NavMode } from '@/context/LayoutContext';
+import { PWAInstallButton } from '@/components/PWAInstallButton';
+import { usePWAInstall } from '@/hooks/usePWAInstall';
 
 type Quality = 'auto' | 'small' | 'medium' | 'large' | 'hd720';
 
-const QUALITY_OPTIONS: Array<{ value: Quality; label: string; description: string }> = [
-  { value: 'auto', label: 'Auto', description: 'Uses YouTube default quality behavior.' },
-  { value: 'small', label: '144p (Data Saver)', description: 'Lowest video quality for minimum data use.' },
-  { value: 'medium', label: '360p', description: 'Balanced quality with low-to-medium data usage.' },
-  { value: 'large', label: '480p', description: 'Standard quality and moderate data usage.' },
-  { value: 'hd720', label: '720p', description: 'Higher quality and higher data usage.' },
+const QUALITY_OPTIONS: Array<{ value: Quality; label: string; note: string }> = [
+  { value: 'auto', label: 'Auto', note: 'Adaptive quality' },
+  { value: 'small', label: '144p', note: 'Lowest data' },
+  { value: 'medium', label: '360p', note: 'Balanced' },
+  { value: 'large', label: '480p', note: 'Standard' },
+  { value: 'hd720', label: '720p', note: 'High clarity' },
+];
+
+const NAV_OPTIONS: Array<{
+  mode: NavMode;
+  title: string;
+  description: string;
+  icon: typeof PanelBottom;
+}> = [
+  {
+    mode: 'bar',
+    title: 'Bottom & Top Bar',
+    description: 'Bottom tab bar on mobile, top bar on desktop.',
+    icon: PanelBottom,
+  },
+  {
+    mode: 'sidebar',
+    title: 'Left Vertical Sidebar',
+    description: 'Persistent vertical rail on the left edge.',
+    icon: LayoutPanelLeft,
+  },
 ];
 
 export const SettingsPage: React.FC = () => {
+  const { navMode, setNavMode } = useLayout();
+  const { isInstalled } = usePWAInstall();
   const [quality, setQuality] = useState<Quality>('auto');
   const [dataSaver, setDataSaver] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [savedToast, setSavedToast] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
 
   useEffect(() => {
     const storedQuality = (localStorage.getItem('player.videoQuality') as Quality | null) || 'auto';
@@ -23,92 +59,170 @@ export const SettingsPage: React.FC = () => {
     setDataSaver(storedDataSaver);
   }, []);
 
-  const onSave = () => {
-    localStorage.setItem('player.videoQuality', quality);
-    localStorage.setItem('player.dataSaver', dataSaver ? 'true' : 'false');
-    setSaved(true);
-    window.setTimeout(() => setSaved(false), 1800);
+  const flashSaved = () => {
+    setSavedToast(true);
+    window.setTimeout(() => setSavedToast(false), 1500);
+  };
+
+  const handleQualityChange = (next: Quality) => {
+    setQuality(next);
+    localStorage.setItem('player.videoQuality', next);
+    flashSaved();
+  };
+
+  const handleDataSaverToggle = (checked: boolean) => {
+    setDataSaver(checked);
+    localStorage.setItem('player.dataSaver', checked ? 'true' : 'false');
+    flashSaved();
   };
 
   return (
-    <div className="app-page">
-      <div className="container mx-auto px-4 space-y-6">
-        <div className="glass-surface rounded-3xl p-6 md:p-8 border border-blue-200/15">
-          <div className="flex items-center gap-3 mb-3">
-            <Settings className="w-7 h-7 text-blue-200" />
-            <h2 className="text-3xl font-bold text-white">Playback Settings</h2>
-          </div>
-          <p className="text-blue-100/75 max-w-3xl">
-            Reduce video quality to save data while streaming. Since this app is audio-first, lower quality can cut bandwidth significantly.
-          </p>
+    <div className="app-page px-4 sm:px-6 pt-5 md:pt-7">
+      <div className="max-w-3xl mx-auto space-y-6">
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Settings</h1>
+          {savedToast && (
+            <span className="text-xs font-medium text-emerald-300">Saved</span>
+          )}
         </div>
 
-        <div className="glass-surface rounded-2xl border border-blue-200/20 p-5">
-          <div className="flex items-center gap-2 mb-4">
-            <Gauge className="w-5 h-5 text-blue-200" />
-            <h3 className="text-white font-semibold">Preferred Video Quality</h3>
+        {/* Navigation Layout Switcher */}
+        <section className="glass-surface rounded-2xl p-5 space-y-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-white">Navigation Layout</h2>
           </div>
 
-          <div className="space-y-3">
-            {QUALITY_OPTIONS.map((option) => (
-              <label
-                key={option.value}
-                className={`block rounded-xl border p-4 cursor-pointer transition ${
-                  quality === option.value
-                    ? 'border-blue-300/70 bg-blue-500/20'
-                    : 'border-blue-200/20 bg-blue-500/5 hover:bg-blue-500/10'
-                }`}
-              >
-                <div className="flex items-start gap-3">
-                  <input
-                    type="radio"
-                    name="quality"
-                    value={option.value}
-                    checked={quality === option.value}
-                    onChange={() => setQuality(option.value)}
-                    className="mt-1"
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {NAV_OPTIONS.map((option) => {
+              const active = navMode === option.mode;
+              return (
+                <button
+                  key={option.mode}
+                  type="button"
+                  onClick={() => {
+                    setNavMode(option.mode);
+                    flashSaved();
+                  }}
+                  className={`text-left rounded-xl border p-4 transition-colors flex items-start gap-3 min-h-[76px] ${
+                    active
+                      ? 'border-blue-300/70 bg-blue-400/15'
+                      : 'border-blue-200/12 bg-white/5 hover:bg-white/10'
+                  }`}
+                >
+                  <option.icon
+                    className={`w-5 h-5 mt-0.5 shrink-0 ${
+                      active ? 'text-blue-200' : 'text-blue-100/60'
+                    }`}
                   />
-                  <div>
-                    <p className="text-white font-medium">{option.label}</p>
-                    <p className="text-blue-100/70 text-sm">{option.description}</p>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-white">{option.title}</p>
+                    <p className="text-xs text-blue-100/65 mt-0.5">{option.description}</p>
                   </div>
-                </div>
-              </label>
-            ))}
+                </button>
+              );
+            })}
           </div>
-        </div>
+        </section>
 
-        <div className="glass-surface rounded-2xl border border-blue-200/20 p-5">
-          <div className="flex items-center gap-2 mb-3">
-            <Wifi className="w-5 h-5 text-blue-200" />
-            <h3 className="text-white font-semibold">Data Saver</h3>
+        {/* Playback Quality & Data Saver */}
+        <section className="glass-surface rounded-2xl p-5 space-y-4">
+          <div className="flex items-center gap-2">
+            <Gauge className="w-4 h-4 text-blue-200" />
+            <h2 className="text-sm font-semibold text-white">Stream Quality</h2>
           </div>
 
-          <label className="flex items-center justify-between rounded-xl border border-blue-200/20 bg-blue-500/5 px-4 py-3">
-            <div>
-              <p className="text-white font-medium">Enable Data Saver</p>
-              <p className="text-blue-100/70 text-sm">Forces very low quality when quality is set to Auto.</p>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            {QUALITY_OPTIONS.map((option) => {
+              const active = quality === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => handleQualityChange(option.value)}
+                  className={`rounded-xl border px-3 py-2.5 text-left transition-colors ${
+                    active
+                      ? 'border-blue-300/70 bg-blue-400/15 text-white'
+                      : 'border-blue-200/12 bg-white/5 text-blue-100/75 hover:bg-white/10'
+                  }`}
+                >
+                  <div className="text-xs font-semibold">{option.label}</div>
+                  <div className="text-[11px] text-blue-100/55 mt-0.5">{option.note}</div>
+                </button>
+              );
+            })}
+          </div>
+
+          <label className="flex items-center justify-between gap-4 rounded-xl border border-blue-200/12 bg-white/5 px-4 py-3 cursor-pointer">
+            <div className="flex items-center gap-3 min-w-0">
+              <Wifi className="w-4 h-4 text-blue-200 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-white">Data Saver</p>
+                <p className="text-xs text-blue-100/60">Use minimal video resolution on Auto</p>
+              </div>
             </div>
             <input
               type="checkbox"
               checked={dataSaver}
-              onChange={(e) => setDataSaver(e.target.checked)}
-              className="w-4 h-4"
+              onChange={(e) => handleDataSaverToggle(e.target.checked)}
+              className="w-4 h-4 accent-blue-300 shrink-0"
             />
           </label>
-        </div>
+        </section>
 
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={onSave}
-            className="pill-action px-5 py-2.5 text-sm font-semibold inline-flex items-center gap-2"
+        {/* App, Downloads & Legal */}
+        <section className="glass-surface rounded-2xl divide-y divide-blue-200/10 overflow-hidden">
+          <div className="p-4 sm:p-5 flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-white">Install Web App</p>
+              <p className="text-xs text-blue-100/60 mt-0.5">
+                {isInstalled
+                  ? 'Running in standalone PWA mode'
+                  : 'Add 7K Music to your device home screen'}
+              </p>
+            </div>
+            {!isInstalled && <PWAInstallButton />}
+          </div>
+
+          <Link
+            to="/downloads"
+            className="p-4 sm:p-5 flex items-center justify-between gap-4 hover:bg-white/5 transition-colors"
           >
-            <Save className="w-4 h-4" />
-            Save Preferences
-          </button>
-          {saved && <span className="text-emerald-300 text-sm">Saved.</span>}
-        </div>
+            <div className="flex items-center gap-3 min-w-0">
+              <Smartphone className="w-4 h-4 text-blue-200 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-white">Android APK Downloads</p>
+                <p className="text-xs text-blue-100/60 mt-0.5">Architecture builds for Android devices</p>
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-blue-100/60 shrink-0" />
+          </Link>
+
+          <div className="p-4 sm:p-5">
+            <button
+              type="button"
+              onClick={() => setShowInfo((prev) => !prev)}
+              className="w-full flex items-center justify-between gap-4 text-left"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <ShieldCheck className="w-4 h-4 text-blue-200 shrink-0" />
+                <span className="text-sm font-semibold text-white">About & Legal Notice</span>
+              </div>
+              <ChevronDown
+                className={`w-4 h-4 text-blue-100/60 transition-transform ${
+                  showInfo ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {showInfo && (
+              <p className="mt-3 text-xs text-blue-100/70 leading-relaxed">
+                7K Music streams tracks through the official YouTube IFrame Player API without
+                downloading, storing, or modifying copyrighted media. All content remains on
+                YouTube&apos;s servers under YouTube&apos;s Terms of Service.
+              </p>
+            )}
+          </div>
+        </section>
       </div>
     </div>
   );

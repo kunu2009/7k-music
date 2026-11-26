@@ -24,7 +24,7 @@ export function PWAUpdatePrompt() {
       }
     };
 
-    navigator.serviceWorker.getRegistration().then((currentRegistration) => {
+    void navigator.serviceWorker.getRegistration().then((currentRegistration) => {
       notifyIfWaiting(currentRegistration as ServiceWorkerRegistrationWithWaiting | null);
 
       if (!currentRegistration) {
@@ -48,8 +48,6 @@ export function PWAUpdatePrompt() {
       currentRegistration.update().catch(() => {
         // Ignore update check failures.
       });
-
-      return () => currentRegistration.removeEventListener('updatefound', handleUpdateFound);
     });
 
     const handleControllerChange = () => {
@@ -73,38 +71,36 @@ export function PWAUpdatePrompt() {
     setShowPrompt(false);
   };
 
-  const handleDismiss = () => {
-    setShowPrompt(false);
-  };
-
   if (!showPrompt) {
     return null;
   }
 
   return (
-    <div className="fixed bottom-36 left-4 right-4 z-[85] md:left-auto md:right-4 md:w-96">
-      <div className="rounded-2xl border border-blue-200/25 bg-[#17345a]/95 shadow-2xl p-4 animate-slide-up">
+    <div className="fixed bottom-24 right-4 left-4 md:left-auto md:w-80 z-[85]">
+      <div className="glass-surface rounded-2xl border border-blue-200/20 p-4">
         <div className="flex items-start gap-3">
-          <div className="flex-shrink-0 w-11 h-11 rounded-xl bg-white/12 flex items-center justify-center">
-            <RefreshCcw className="w-5 h-5 text-white" />
+          <div className="w-9 h-9 rounded-xl bg-blue-400/20 flex items-center justify-center shrink-0">
+            <RefreshCcw className="w-4 h-4 text-blue-200" />
           </div>
 
           <div className="flex-1 min-w-0">
-            <h3 className="text-white font-bold mb-1">Update ready</h3>
-            <p className="text-white/78 text-sm mb-3">
-              A newer version of 7K Music is available. Reload to get the latest fixes and features.
+            <h3 className="text-white text-sm font-semibold">Update available</h3>
+            <p className="text-blue-100/70 text-xs mt-1">
+              Reload to use the latest version of 7K Music.
             </p>
 
-            <div className="flex gap-2">
+            <div className="flex gap-2 mt-3">
               <button
+                type="button"
                 onClick={handleReload}
-                className="px-4 py-2 bg-[#a4d96c] hover:bg-[#b5e07d] text-black font-semibold rounded-lg transition text-sm"
+                className="px-3.5 py-1.5 rounded-lg bg-blue-100 hover:bg-white text-slate-950 font-semibold text-xs transition-colors"
               >
                 Reload
               </button>
               <button
-                onClick={handleDismiss}
-                className="px-4 py-2 bg-white/20 hover:bg-white/30 text-white rounded-lg transition text-sm"
+                type="button"
+                onClick={() => setShowPrompt(false)}
+                className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-blue-100 text-xs transition-colors"
               >
                 Later
               </button>
@@ -112,10 +108,12 @@ export function PWAUpdatePrompt() {
           </div>
 
           <button
-            onClick={handleDismiss}
-            className="flex-shrink-0 p-1 hover:bg-white/20 rounded-full transition"
+            type="button"
+            onClick={() => setShowPrompt(false)}
+            aria-label="Close"
+            className="p-1 rounded-lg hover:bg-white/10 text-blue-100/70"
           >
-            <X className="w-5 h-5 text-white" />
+            <X className="w-4 h-4" />
           </button>
         </div>
       </div>

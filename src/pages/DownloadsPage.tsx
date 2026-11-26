@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, HelpCircle, Cpu, Download, ShieldCheck, Smartphone } from 'lucide-react';
+import { ArrowLeft, Cpu, Download, HelpCircle, ShieldCheck, Smartphone } from 'lucide-react';
 import {
   ANDROID_APK_OPTIONS,
   ANDROID_RELEASE_META,
@@ -24,70 +24,58 @@ export const DownloadsPage: React.FC = () => {
   );
 
   return (
-    <div className="app-page">
-      <div className="container mx-auto px-4 space-y-6">
-        <div className="glass-surface rounded-3xl p-6 md:p-8 border border-blue-200/15">
-          <div className="flex flex-wrap items-start justify-between gap-4 mb-4">
-            <div>
-              <div className="flex items-center gap-3 mb-2">
-                <Smartphone className="w-7 h-7 text-blue-200" />
-                <h2 className="text-3xl font-bold text-white">Android Downloads</h2>
-              </div>
-              <p className="text-blue-100/75 max-w-2xl">
-                Download the APK matched to your device architecture for lower size and faster install.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setShowHelp((prev) => !prev)}
-                className="px-4 py-2 rounded-full border border-blue-200/30 text-sm text-blue-100/90 hover:bg-blue-500/15 transition inline-flex items-center gap-2"
-              >
-                <HelpCircle className="w-4 h-4" />
-                Which architecture am I?
-              </button>
-              <Link
-                to="/"
-                className="px-4 py-2 rounded-full border border-blue-200/30 text-sm text-blue-100/90 hover:bg-blue-500/15 transition inline-flex items-center gap-2"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                Back Home
-              </Link>
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-blue-200/20 bg-blue-500/10 p-4 md:p-5">
-            <p className="text-blue-100/90 text-sm">
-              Recommended for this device: <span className="text-white font-semibold">{recommendedApk.label}</span>
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2 text-xs text-blue-100/80">
-              <span className="px-2.5 py-1 rounded-full border border-blue-200/25">{ANDROID_RELEASE_META.versionLabel}</span>
-              <span className="px-2.5 py-1 rounded-full border border-blue-200/25">{ANDROID_RELEASE_META.buildLabel}</span>
-              <span className="px-2.5 py-1 rounded-full border border-blue-200/25">{ANDROID_RELEASE_META.notes}</span>
-            </div>
-            <a
-              href={recommendedApk.href}
-              download
-              className="pill-action mt-4 px-5 py-2.5 text-sm font-semibold inline-flex items-center gap-2"
+    <div className="app-page px-4 sm:px-6 pt-5 md:pt-7">
+      <div className="max-w-4xl mx-auto space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Link
+              to="/settings"
+              aria-label="Back to Settings"
+              className="min-h-[40px] min-w-[40px] rounded-xl glass-surface inline-flex items-center justify-center text-blue-100 hover:text-white transition-colors"
             >
-              <Download className="w-4 h-4" />
-              Download Recommended APK
-            </a>
+              <ArrowLeft className="w-4 h-4" />
+            </Link>
+            <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
+              Android Downloads
+            </h1>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setShowHelp((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl glass-surface text-xs font-medium text-blue-100/85 hover:text-white transition-colors"
+          >
+            <HelpCircle className="w-3.5 h-3.5" />
+            <span>ABI Guide</span>
+          </button>
+        </div>
+
+        <div className="glass-surface rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-white font-semibold">
+              <Smartphone className="w-4 h-4 text-blue-200" />
+              <span>Recommended: {recommendedApk.label}</span>
+            </div>
+            <p className="text-xs text-blue-100/65 tabular-nums">
+              {ANDROID_RELEASE_META.versionLabel} · {ANDROID_RELEASE_META.buildLabel} · {recommendedApk.sizeLabel}
+            </p>
+          </div>
+
+          <a
+            href={recommendedApk.href}
+            download
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs font-semibold transition-colors whitespace-nowrap"
+          >
+            <Download className="w-4 h-4" />
+            <span>Download APK</span>
+          </a>
         </div>
 
         {showHelp && (
-          <div className="glass-surface rounded-2xl border border-blue-200/20 p-5">
-            <h3 className="text-white font-semibold mb-3">How to choose your APK architecture</h3>
-            <div className="space-y-2 text-sm text-blue-100/80">
-              <p>Most modern phones: use ARM64.</p>
-              <p>Very old Android phones: use ARMv7.</p>
-              <p>Android emulators on desktop: usually x86_64.</p>
-              <p>
-                On Android, you can install an app like Device Info HW to check CPU ABI if you are unsure.
-              </p>
-            </div>
+          <div className="glass-surface rounded-2xl p-4 text-xs text-blue-100/75 space-y-1.5">
+            <p><strong className="text-white">arm64-v8a:</strong> Most modern Android phones.</p>
+            <p><strong className="text-white">armeabi-v7a:</strong> Older 32-bit Android devices.</p>
+            <p><strong className="text-white">x86_64:</strong> Desktop Android emulators and Chromebooks.</p>
           </div>
         )}
 
@@ -97,98 +85,40 @@ export const DownloadsPage: React.FC = () => {
             return (
               <div
                 key={option.abi}
-                className={`glass-surface rounded-2xl border p-5 ${
-                  isRecommended
-                    ? 'border-blue-200/70 bg-blue-500/20'
-                    : 'border-blue-200/20 bg-blue-500/5'
+                className={`glass-surface rounded-2xl p-4 flex flex-col justify-between gap-4 ${
+                  isRecommended ? 'border-blue-300/45' : ''
                 }`}
               >
-                <div className="flex items-center justify-between gap-3 mb-2">
+                <div className="space-y-1.5">
                   <p className="text-white font-semibold text-sm">{option.label}</p>
-                  {isRecommended && (
-                    <span className="text-[10px] px-2 py-1 rounded-full bg-blue-100 text-slate-900 font-bold">
-                      Recommended
-                    </span>
-                  )}
-                </div>
-
-                <p className="text-blue-100/75 text-xs mb-3">{option.description}</p>
-
-                <div className="flex items-center justify-between gap-2 text-xs mb-4">
-                  <span className="text-blue-100/85 inline-flex items-center gap-1">
+                  <p className="text-blue-100/65 text-xs">{option.description}</p>
+                  <p className="text-blue-100/75 text-xs flex items-center gap-1.5 tabular-nums pt-1">
                     <Cpu className="w-3.5 h-3.5" />
-                    {option.abi}
-                  </span>
-                  <span className="text-blue-100/90">{option.sizeLabel}</span>
+                    <span>{option.abi}</span>
+                    <span>·</span>
+                    <span>{option.sizeLabel}</span>
+                  </p>
                 </div>
 
                 <a
                   href={option.href}
                   download
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-blue-200/30 px-3 py-2 text-xs text-blue-100/90 hover:bg-blue-500/20 transition"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-blue-200/20 bg-white/5 hover:bg-white/10 px-3 py-2 text-xs font-medium text-white transition-colors"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  Download APK
+                  <span>Download</span>
                 </a>
               </div>
             );
           })}
         </div>
 
-        <div className="glass-surface rounded-2xl border border-blue-200/20 p-5">
-          <h3 className="text-white font-semibold mb-2 flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-blue-200" />
-            Install Notes
-          </h3>
-          <p className="text-blue-100/80 text-sm">
-            If Android blocks installation, enable Install unknown apps in system settings for your browser/files app,
-            then open the APK again.
+        <div className="glass-surface rounded-2xl p-4 flex items-start gap-3">
+          <ShieldCheck className="w-4 h-4 text-blue-200 mt-0.5 shrink-0" />
+          <p className="text-xs text-blue-100/70 leading-relaxed">
+            If Android prompts during installation, enable &ldquo;Install unknown apps&rdquo; for your browser or files app and retry.
           </p>
         </div>
-
-        <section className="glass-surface rounded-2xl border border-blue-200/20 p-5 md:p-6 space-y-4">
-          <h3 className="text-white text-xl font-semibold">Download 7K Music APK Safely</h3>
-          <p className="text-blue-100/80 text-sm leading-7">
-            This page provides official 7K Music Android APK files for multiple CPU architectures so you can install the
-            app on modern phones, older devices, and emulators. If you are not sure which package to use, choose the
-            recommended APK shown at the top of the page. It is selected automatically from your device user agent and
-            is usually the best fit for performance and compatibility.
-          </p>
-          <p className="text-blue-100/80 text-sm leading-7">
-            7K Music helps you discover and stream music videos with a fast, app-like interface. For the best install
-            experience, always download from this official domain and keep your app updated to the latest build listed
-            above. If installation fails, verify available storage, Android version support, and architecture match.
-          </p>
-        </section>
-
-        <section className="glass-surface rounded-2xl border border-blue-200/20 p-5 md:p-6 space-y-4">
-          <h3 className="text-white text-xl font-semibold">APK Download FAQ</h3>
-          <div className="space-y-4 text-sm">
-            <div>
-              <h4 className="text-white font-semibold mb-1">Which APK should I install?</h4>
-              <p className="text-blue-100/80">
-                Install the recommended APK shown at the top. Most new Android phones use arm64-v8a.
-              </p>
-            </div>
-            <div>
-              <h4 className="text-white font-semibold mb-1">Is 7K Music free to download?</h4>
-              <p className="text-blue-100/80">Yes. The APK downloads listed here are free.</p>
-            </div>
-            <div>
-              <h4 className="text-white font-semibold mb-1">Why does Android block APK installation?</h4>
-              <p className="text-blue-100/80">
-                Android may require permission to install unknown apps. Enable that setting for your browser or file
-                manager, then run the APK again.
-              </p>
-            </div>
-            <div>
-              <h4 className="text-white font-semibold mb-1">What if the app does not install?</h4>
-              <p className="text-blue-100/80">
-                Recheck architecture match, available storage, and Android version. Try another ABI build if needed.
-              </p>
-            </div>
-          </div>
-        </section>
       </div>
     </div>
   );

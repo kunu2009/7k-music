@@ -273,31 +273,31 @@ export const PlaylistDetailPage: React.FC = () => {
   }
 
   return (
-    <div className="app-page">
-      <div className="container mx-auto px-4">
+    <div className="app-page px-3.5 sm:px-6 pt-4 md:pt-7">
+      <div className="max-w-7xl mx-auto min-w-0">
         <button
-          onClick={() => navigate('/playlists')}
-          className="mb-6 inline-flex items-center gap-2 px-4 py-2 pill-action"
+          onClick={() => navigate('/my-music')}
+          className="mb-5 inline-flex items-center gap-2 px-3.5 py-2 min-h-[40px] rounded-xl glass-surface text-xs font-medium text-blue-100 hover:text-white transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
-          Back to Playlists
+          Back to Library
         </button>
 
-        <div className="mb-8 flex items-center justify-between gap-4">
-          <div>
-            <h2 className="text-3xl font-bold text-white mb-2">{playlist.name}</h2>
-            <p className="text-blue-100/75">
-              {orderedVideos.length} {orderedVideos.length === 1 ? 'video' : 'videos'}
+        <div className="mb-6 flex flex-wrap items-start sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-2xl sm:text-3xl font-bold text-white mb-1 truncate">{playlist.name}</h1>
+            <p className="text-blue-100/70 text-xs sm:text-sm tabular-nums">
+              {orderedVideos.length} {orderedVideos.length === 1 ? 'track' : 'tracks'}
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {!isSelectMode ? (
               <>
                 <button
                   onClick={() => setIsSelectMode(true)}
                   disabled={orderedVideos.length === 0}
-                  className="px-4 py-3 pill-action disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2"
+                  className="px-3.5 py-2 min-h-[40px] rounded-xl glass-surface text-xs font-medium text-blue-100 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2 transition-colors"
                 >
                   <Square className="w-4 h-4" />
                   Select
@@ -305,9 +305,9 @@ export const PlaylistDetailPage: React.FC = () => {
                 <button
                   onClick={handlePlayAll}
                   disabled={orderedVideos.length === 0}
-                  className="px-5 py-3 pill-action disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2"
+                  className="px-4 py-2 min-h-[40px] rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2 transition-colors"
                 >
-                  <Play className="w-4 h-4 fill-white" />
+                  <Play className="w-4 h-4 fill-slate-950" />
                   Play All
                 </button>
               </>
@@ -315,7 +315,7 @@ export const PlaylistDetailPage: React.FC = () => {
               <>
                 <button
                   onClick={toggleSelectAll}
-                  className="px-4 py-3 pill-action inline-flex items-center gap-2"
+                  className="px-3.5 py-2 min-h-[40px] rounded-xl glass-surface text-xs font-medium text-blue-100 hover:text-white inline-flex items-center gap-2 transition-colors"
                 >
                   {selectedVideoIds.length === orderedVideos.length ? <Check className="w-4 h-4" /> : <Square className="w-4 h-4" />}
                   {selectedVideoIds.length === orderedVideos.length ? 'Clear All' : 'Select All'}
@@ -323,14 +323,14 @@ export const PlaylistDetailPage: React.FC = () => {
                 <button
                   onClick={() => void handleRemoveSelected()}
                   disabled={selectedVideoIds.length === 0}
-                  className="px-4 py-3 bg-red-600 hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-full transition-colors inline-flex items-center gap-2"
+                  className="px-3.5 py-2 min-h-[40px] bg-rose-600 hover:bg-rose-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-xl transition-colors inline-flex items-center gap-2"
                 >
                   <Trash2 className="w-4 h-4" />
-                  Remove Selected ({selectedVideoIds.length})
+                  Remove ({selectedVideoIds.length})
                 </button>
                 <button
                   onClick={() => setIsSelectMode(false)}
-                  className="px-4 py-3 pill-action inline-flex items-center gap-2"
+                  className="px-3.5 py-2 min-h-[40px] rounded-xl glass-surface text-xs font-medium text-blue-100 hover:text-white inline-flex items-center gap-2 transition-colors"
                 >
                   <X className="w-4 h-4" />
                   Cancel
@@ -340,20 +340,20 @@ export const PlaylistDetailPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="mb-6">
+        <div className="mb-5">
           <div className="relative">
-            <Search className="w-4 h-4 text-timberwolf opacity-80 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-blue-100/65 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Search songs in this playlist"
-              className="w-full bg-white/10 border border-blue-100/20 rounded-xl pl-10 pr-10 py-2.5 text-white placeholder:text-blue-100/60 outline-none focus:border-blue-200/60"
+              placeholder="Search tracks in this playlist"
+              className="w-full glass-surface rounded-2xl pl-10 pr-10 py-2.5 text-base sm:text-sm text-white placeholder:text-blue-100/50 outline-none focus:border-blue-200/60"
             />
             {searchQuery && (
               <button
                 onClick={() => setSearchQuery('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-blue-100/70 hover:text-white"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] inline-flex items-center justify-center text-blue-100/70 hover:text-white"
                 aria-label="Clear search"
               >
                 <X className="w-4 h-4" />
@@ -361,16 +361,16 @@ export const PlaylistDetailPage: React.FC = () => {
             )}
           </div>
           {isFiltering && (
-            <p className="text-xs text-blue-100/80 mt-2">
-              {filteredVideos.length} matching {filteredVideos.length === 1 ? 'song' : 'songs'}
+            <p className="text-xs text-blue-100/75 mt-2 tabular-nums">
+              {filteredVideos.length} matching {filteredVideos.length === 1 ? 'track' : 'tracks'}
             </p>
           )}
         </div>
 
         {orderedVideos.length === 0 ? (
           <EmptyState
-            icon={<Library className="w-16 h-16" />}
-            title="No songs in this playlist"
+            icon={<Library className="w-14 h-14" />}
+            title="No tracks in this playlist"
             description="Add songs from home or search to start building this playlist."
           />
         ) : (
@@ -387,103 +387,105 @@ export const PlaylistDetailPage: React.FC = () => {
                   void handleDrop(event, video.id);
                 }}
                 onDragEnd={handleDragEnd}
-                className={`bg-gable-green/90 border border-white/5 rounded-xl p-3 sm:p-4 flex items-center gap-3 sm:gap-4 transition-all motion-fade-up interactive-lift ${
+                className={`glass-surface rounded-2xl p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 transition-colors min-w-0 ${
                   dragOverId === video.id ? 'ring-2 ring-blue-200/70' : ''
                 } ${draggingId === video.id ? 'opacity-60' : ''} ${selectedVideoIds.includes(video.id) ? 'ring-2 ring-white/70' : ''}`}
               >
-                {isSelectMode ? (
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  {isSelectMode ? (
+                    <button
+                      onClick={() => toggleSelectedVideo(video.id)}
+                      className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 transition-colors shrink-0"
+                      aria-label={selectedVideoIds.includes(video.id) ? `Deselect ${video.title}` : `Select ${video.title}`}
+                    >
+                      {selectedVideoIds.includes(video.id) ? (
+                        <Check className="w-4 h-4 text-white" />
+                      ) : (
+                        <Square className="w-4 h-4 text-white" />
+                      )}
+                    </button>
+                  ) : (
+                    <div className="hidden sm:flex flex-col items-center text-blue-100/60 shrink-0">
+                      <GripVertical className="w-4 h-4" />
+                      <span className="text-[10px] uppercase tracking-wide">{isFiltering ? 'View' : 'Drag'}</span>
+                    </div>
+                  )}
+
                   <button
-                    onClick={() => toggleSelectedVideo(video.id)}
-                    className="p-2 rounded-md bg-white/10 hover:bg-white/20 transition-colors"
-                    aria-label={selectedVideoIds.includes(video.id) ? `Deselect ${video.title}` : `Select ${video.title}`}
+                    onClick={() => handlePlayVideo(video)}
+                    disabled={isSelectMode}
+                    className="relative shrink-0 rounded-xl overflow-hidden group"
+                    aria-label={`Play ${video.title}`}
                   >
-                    {selectedVideoIds.includes(video.id) ? (
-                      <Check className="w-4 h-4 text-white" />
-                    ) : (
-                      <Square className="w-4 h-4 text-white" />
-                    )}
+                    <img
+                      src={video.thumbnails.medium}
+                      alt={video.title}
+                      className="w-24 sm:w-32 aspect-video object-cover"
+                      loading="lazy"
+                    />
+                    <span className="absolute inset-0 bg-black/0 group-hover:bg-black/35 transition-colors flex items-center justify-center">
+                      <Play className="w-6 h-6 text-white opacity-0 group-hover:opacity-100 transition-opacity fill-white" />
+                    </span>
                   </button>
-                ) : (
-                  <div className="hidden sm:flex flex-col items-center text-blue-100/70">
-                    <GripVertical className="w-4 h-4" />
-                    <span className="text-[10px] uppercase tracking-wide">{isFiltering ? 'View' : 'Drag'}</span>
+
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[11px] text-blue-100/55 tabular-nums mb-0.5">#{index + 1}</p>
+                    <h3 className="text-white text-sm sm:text-base font-semibold line-clamp-2">{video.title}</h3>
+                    <p className="text-xs text-blue-100/70 truncate mt-0.5">
+                      {video.channelTitle}
+                      {video.duration ? ` · ${youtubeApi.formatDuration(video.duration)}` : ''}
+                    </p>
                   </div>
-                )}
-
-                <button
-                  onClick={() => handlePlayVideo(video)}
-                  disabled={isSelectMode}
-                  className="relative shrink-0 rounded-lg overflow-hidden group"
-                  aria-label={`Play ${video.title}`}
-                >
-                  <img
-                    src={video.thumbnails.medium}
-                    alt={video.title}
-                    className="w-28 sm:w-32 aspect-video object-cover"
-                    loading="lazy"
-                  />
-                  <span className="absolute inset-0 bg-black/0 group-hover:bg-black/35 transition-colors flex items-center justify-center">
-                    <Play className="w-6 h-6 text-white opacity-0 group-hover:opacity-100 transition-opacity fill-white" />
-                  </span>
-                </button>
-
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs text-timberwolf opacity-70 mb-1">#{index + 1}</p>
-                  <h3 className="text-white font-semibold line-clamp-2">{video.title}</h3>
-                  <p className="text-sm text-blue-100/80 truncate">{video.channelTitle}</p>
-                  <p className="text-xs text-blue-100/60 mt-1">
-                    {video.duration ? youtubeApi.formatDuration(video.duration) : 'Live/Unknown'}
-                  </p>
                 </div>
 
-                <div className="flex items-center gap-1 sm:gap-2">
+                <div className="flex items-center justify-end gap-1 border-t border-white/5 pt-2 sm:border-t-0 sm:pt-0 shrink-0">
                   <button
                     onClick={() => void moveVideoByStep(video.id, -1)}
                     disabled={isSelectMode || isFiltering || index === 0}
-                    className="p-2 rounded-full hover:bg-white/10 transition-colors active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl hover:bg-white/10 transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
                     aria-label={`Move ${video.title} up`}
                   >
-                    <ArrowUp className="w-4 h-4 text-white" />
+                    <ArrowUp className="w-4 h-4 text-blue-100" />
                   </button>
                   <button
                     onClick={() => void moveVideoByStep(video.id, 1)}
                     disabled={isSelectMode || isFiltering || index === orderedVideos.length - 1}
-                    className="p-2 rounded-full hover:bg-white/10 transition-colors active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl hover:bg-white/10 transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
                     aria-label={`Move ${video.title} down`}
                   >
-                    <ArrowDown className="w-4 h-4 text-white" />
+                    <ArrowDown className="w-4 h-4 text-blue-100" />
                   </button>
                   <button
                     onClick={() => void handleToggleFavorite(video)}
                     disabled={isSelectMode}
-                    className="p-2 rounded-full hover:bg-white/10 transition-colors active:scale-95"
+                    className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl hover:bg-white/10 transition-colors"
                     aria-label={isFavorite(video.id) ? 'Remove from favorites' : 'Add to favorites'}
                   >
-                    <Heart className={`w-4 h-4 ${isFavorite(video.id) ? 'text-red-500 fill-red-500' : 'text-white'}`} />
+                    <Heart className={`w-4 h-4 ${isFavorite(video.id) ? 'text-rose-400 fill-rose-400' : 'text-blue-100'}`} />
                   </button>
                   <button
                     onClick={() => void handleRemoveVideo(video.id)}
                     disabled={isSelectMode}
-                    className="p-2 rounded-full hover:bg-red-500/80 transition-colors active:scale-95"
+                    className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl hover:bg-rose-500/20 text-blue-100 hover:text-rose-300 transition-colors"
                     aria-label={`Remove ${video.title} from playlist`}
                   >
-                    <Trash2 className="w-4 h-4 text-white" />
+                    <Trash2 className="w-4 h-4" />
                   </button>
                   <button
                     onClick={() => handlePlayNext(video)}
                     disabled={isSelectMode}
-                    className="p-2 rounded-full hover:bg-white/10 transition-colors active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl hover:bg-white/10 transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
                     aria-label={`Play ${video.title} next`}
                   >
-                    <SkipForward className="w-4 h-4 text-white" />
+                    <SkipForward className="w-4 h-4 text-blue-100" />
                   </button>
                   <button
                     onClick={() => handleAddToQueue(video)}
                     disabled={isSelectMode}
-                    className="p-2 rounded-full hover:bg-white/10 transition-colors active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl hover:bg-white/10 transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
                     aria-label={`Add ${video.title} to queue`}
                   >
-                    <Plus className="w-4 h-4 text-white" />
+                    <Plus className="w-4 h-4 text-blue-100" />
                   </button>
                 </div>
               </div>

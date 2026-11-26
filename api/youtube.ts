@@ -1,0 +1,810 @@
+import { Request, Response } from 'express';
+
+export interface NormalizedYouTubeVideo {
+  id: string;
+  title: string;
+  channelTitle: string;
+  thumbnails: {
+    default: string;
+    medium: string;
+    high: string;
+    maxres: string;
+  };
+  viewCount: string;
+  publishedAt: string;
+  duration: string;
+  description: string;
+}
+
+interface CacheEntry<T> {
+  expiresAt: number;
+  data: T;
+}
+
+const serverCache = new Map<string, CacheEntry<NormalizedYouTubeVideo[]>>();
+const CACHE_TTL_MS = 1000 * 60 * 15; // 15 minutes
+const YT_BASE_URL = 'https://www.googleapis.com/youtube/v3';
+
+const BROWSER_HEADERS = {
+  'User-Agent':
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+  'Accept-Language': 'en-US,en;q=0.9',
+};
+
+function getApiKey(): string | undefined {
+  const key = process.env.YOUTUBE_API_KEY || process.env.VITE_YOUTUBE_API_KEY;
+  return key && key.trim().length > 0 ? key.trim() : undefined;
+}
+
+function getCached(key: string): NormalizedYouTubeVideo[] | null {
+  const entry = serverCache.get(key);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    serverCache.delete(key);
+    return null;
+  }
+  return entry.data;
+}
+
+function setCached(key: string, data: NormalizedYouTubeVideo[], ttlMs = CACHE_TTL_MS) {
+  if (serverCache.size > 250) {
+    const firstKey = serverCache.keys().next().value;
+    if (firstKey) serverCache.delete(firstKey);
+  }
+  serverCache.set(key, { expiresAt: Date.now() + ttlMs, data });
+}
+
+function isValidVideoId(id: unknown): id is string {
+  return typeof id === 'string' && /^[a-zA-Z0-9_-]{11}$/.test(id);
+}
+
+function parseClockDurationToIso(text?: string): string {
+  if (!text) return 'PT0S';
+  if (text.startsWith('PT')) return text;
+
+  const parts = text
+    .trim()
+    .split(':')
+    .map((p) => parseInt(p, 10));
+
+  if (parts.some((n) => Number.isNaN(n))) return 'PT0S';
+
+  if (parts.length === 3) {
+    return `PT${parts[0]}H${parts[1]}M${parts[2]}S`;
+  }
+  if (parts.length === 2) {
+    return `PT${parts[0]}M${parts[1]}S`;
+  }
+  if (parts.length === 1) {
+    return `PT${parts[0]}S`;
+  }
+  return 'PT0S';
+}
+
+function parseViewCountToNumericString(text?: string): string {
+  if (!text) return '0';
+  const cleaned = text.replace(/views?/i, '').replace(/,/g, '').trim().toUpperCase();
+  if (/^\d+$/.test(cleaned)) return cleaned;
+
+  const suffixMatch = cleaned.match(/^([\d.]+)\s*([KMB])$/);
+  if (suffixMatch) {
+    const num = parseFloat(suffixMatch[1]);
+    const unit = suffixMatch[2];
+    const mult = unit === 'B' ? 1_000_000_000 : unit === 'M' ? 1_000_000 : 1_000;
+    if (!Number.isNaN(num)) {
+      return Math.round(num * mult).toString();
+    }
+  }
+
+  const digits = cleaned.replace(/\D/g, '');
+  return digits || '0';
+}
+
+function parseRelativeTimeToIso(text?: string): string {
+  if (!text) return new Date().toISOString();
+  const parsedDate = Date.parse(text);
+  if (!Number.isNaN(parsedDate) && /^\d{4}-\d{2}-\d{2}/.test(text)) {
+    return new Date(parsedDate).toISOString();
+  }
+
+  const now = Date.now();
+  const match = text.toLowerCase().match(/(\d+)\s*(s|sec|second|m|min|minute|h|hr|hour|d|day|w|wk|week|mo|month|y|yr|year)/);
+  if (!match) return new Date(now).toISOString();
+
+  const amount = parseInt(match[1], 10);
+  const unit = match[2];
+  let ms = 0;
+
+  if (unit.startsWith('s')) ms = amount * 1000;
+  else if (unit === 'm' || unit.startsWith('min')) ms = amount * 60_000;
+  else if (unit.startsWith('h')) ms = amount * 3_600_000;
+  else if (unit.startsWith('d')) ms = amount * 86_400_000;
+  else if (unit.startsWith('w')) ms = amount * 7 * 86_400_000;
+  else if (unit.startsWith('mo')) ms = amount * 30 * 86_400_000;
+  else if (unit.startsWith('y')) ms = amount * 365 * 86_400_000;
+
+  return new Date(now - ms).toISOString();
+}
+
+function buildThumbnails(videoId: string, providedUrl?: string) {
+  return {
+    default: `https://i.ytimg.com/vi/${videoId}/default.jpg`,
+    medium: providedUrl || `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
+    high: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+    maxres: `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`,
+  };
+}
+
+function extractJsonVar(html: string, varName: string): Record<string, unknown> | null {
+  const marker = `var ${varName} = `;
+  const startIdx = html.indexOf(marker);
+  if (startIdx === -1) return null;
+
+  const jsonStart = startIdx + marker.length;
+  const endIdx = html.indexOf(';</script>', jsonStart);
+  if (endIdx === -1) return null;
+
+  try {
+    return JSON.parse(html.slice(jsonStart, endIdx)) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+interface TextRun {
+  text?: string;
+}
+
+interface VideoRenderer {
+  videoId?: string;
+  title?: { simpleText?: string; runs?: TextRun[] };
+  ownerText?: { runs?: TextRun[] };
+  longBylineText?: { runs?: TextRun[] };
+  shortBylineText?: { runs?: TextRun[] };
+  lengthText?: { simpleText?: string };
+  viewCountText?: { simpleText?: string };
+  shortViewCountText?: { simpleText?: string };
+  publishedTimeText?: { simpleText?: string };
+  thumbnail?: { thumbnails?: Array<{ url?: string }> };
+  detailedMetadataSnippets?: Array<{ snippetText?: { runs?: TextRun[] } }>;
+}
+
+interface LockupMetadataPart {
+  text?: { content?: string };
+}
+
+interface LockupViewModel {
+  contentId?: string;
+  contentType?: string;
+  contentImage?: {
+    thumbnailViewModel?: {
+      image?: { sources?: Array<{ url?: string }> };
+      overlays?: Array<{
+        thumbnailBottomOverlayViewModel?: {
+          badges?: Array<{
+            thumbnailBadgeViewModel?: { text?: string };
+          }>;
+        };
+      }>;
+    };
+  };
+  metadata?: {
+    lockupMetadataViewModel?: {
+      title?: { content?: string };
+      metadata?: {
+        contentMetadataViewModel?: {
+          metadataRows?: Array<{ metadataParts?: LockupMetadataPart[] }>;
+        };
+      };
+    };
+  };
+}
+
+function readRunsText(runs?: TextRun[]): string {
+  return (runs || []).map((r) => r.text || '').join('').trim();
+}
+
+function mapVideoRenderer(v: VideoRenderer): NormalizedYouTubeVideo | null {
+  if (!isValidVideoId(v.videoId)) return null;
+  const title = v.title?.simpleText || readRunsText(v.title?.runs);
+  if (!title) return null;
+
+  const channelTitle =
+    readRunsText(v.ownerText?.runs) ||
+    readRunsText(v.longBylineText?.runs) ||
+    readRunsText(v.shortBylineText?.runs) ||
+    'YouTube Music';
+
+  const thumbList = v.thumbnail?.thumbnails || [];
+  const bestThumb = thumbList[thumbList.length - 1]?.url || thumbList[0]?.url;
+
+  return {
+    id: v.videoId,
+    title,
+    channelTitle,
+    thumbnails: buildThumbnails(v.videoId, bestThumb),
+    viewCount: parseViewCountToNumericString(v.viewCountText?.simpleText || v.shortViewCountText?.simpleText),
+    publishedAt: parseRelativeTimeToIso(v.publishedTimeText?.simpleText),
+    duration: parseClockDurationToIso(v.lengthText?.simpleText),
+    description: readRunsText(v.detailedMetadataSnippets?.[0]?.snippetText?.runs),
+  };
+}
+
+function mapLockupViewModel(l: LockupViewModel): NormalizedYouTubeVideo | null {
+  if (!isValidVideoId(l.contentId)) return null;
+  if (l.contentType && l.contentType !== 'LOCKUP_CONTENT_TYPE_VIDEO') return null;
+
+  const meta = l.metadata?.lockupMetadataViewModel;
+  const title = meta?.title?.content?.trim();
+  if (!title) return null;
+
+  const rows = meta?.metadata?.contentMetadataViewModel?.metadataRows || [];
+  const channelTitle = rows[0]?.metadataParts?.[0]?.text?.content?.trim() || 'YouTube Music';
+  const secondRowParts = rows[1]?.metadataParts?.map((p) => p.text?.content || '') || [];
+  const viewsText = secondRowParts.find((part) => /\d/.test(part) && !part.includes('ago')) || '';
+  const publishedText = secondRowParts.find((part) => part.includes('ago')) || '';
+
+  const thumbSources = l.contentImage?.thumbnailViewModel?.image?.sources || [];
+  const thumbUrl = thumbSources[thumbSources.length - 1]?.url || thumbSources[0]?.url;
+  const durationBadge =
+    l.contentImage?.thumbnailViewModel?.overlays?.[0]?.thumbnailBottomOverlayViewModel?.badges?.[0]
+      ?.thumbnailBadgeViewModel?.text;
+
+  return {
+    id: l.contentId,
+    title,
+    channelTitle,
+    thumbnails: buildThumbnails(l.contentId, thumbUrl),
+    viewCount: parseViewCountToNumericString(viewsText),
+    publishedAt: parseRelativeTimeToIso(publishedText),
+    duration: parseClockDurationToIso(durationBadge),
+    description: '',
+  };
+}
+
+interface DataApiItem {
+  id: string | { videoId?: string };
+  snippet?: {
+    title?: string;
+    channelTitle?: string;
+    publishedAt?: string;
+    description?: string;
+    thumbnails?: {
+      default?: { url?: string };
+      medium?: { url?: string };
+      high?: { url?: string };
+      maxres?: { url?: string };
+    };
+  };
+  contentDetails?: { duration?: string };
+  statistics?: { viewCount?: string };
+}
+
+function transformDataApiItems(items: DataApiItem[]): NormalizedYouTubeVideo[] {
+  return items
+    .map((item): NormalizedYouTubeVideo | null => {
+      const id = typeof item.id === 'string' ? item.id : item.id?.videoId;
+      if (!isValidVideoId(id) || !item.snippet) return null;
+
+      return {
+        id,
+        title: item.snippet.title || 'Untitled',
+        channelTitle: item.snippet.channelTitle || 'YouTube',
+        thumbnails: {
+          default: item.snippet.thumbnails?.default?.url || `https://i.ytimg.com/vi/${id}/default.jpg`,
+          medium: item.snippet.thumbnails?.medium?.url || `https://i.ytimg.com/vi/${id}/mqdefault.jpg`,
+          high: item.snippet.thumbnails?.high?.url || `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+          maxres:
+            item.snippet.thumbnails?.maxres?.url ||
+            item.snippet.thumbnails?.high?.url ||
+            `https://i.ytimg.com/vi/${id}/maxresdefault.jpg`,
+        },
+        viewCount: item.statistics?.viewCount || '0',
+        publishedAt: item.snippet.publishedAt || new Date().toISOString(),
+        duration: item.contentDetails?.duration || 'PT0S',
+        description: item.snippet.description || '',
+      };
+    })
+    .filter((v): v is NormalizedYouTubeVideo => v !== null);
+}
+
+async function fetchDataApiDetails(videoIds: string[], apiKey: string): Promise<NormalizedYouTubeVideo[]> {
+  if (videoIds.length === 0) return [];
+  const url = `${YT_BASE_URL}/videos?part=snippet,contentDetails,statistics&id=${encodeURIComponent(
+    videoIds.join(',')
+  )}&key=${encodeURIComponent(apiKey)}`;
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`YouTube Data API error: ${res.status}`);
+  }
+  const json = (await res.json()) as { items?: DataApiItem[] };
+  return transformDataApiItems(json.items || []);
+}
+
+const inFlightRequests = new Map<string, Promise<NormalizedYouTubeVideo[]>>();
+
+function collectSearchVideosFromNode(
+  node: unknown,
+  videos: NormalizedYouTubeVideo[],
+  seen: Set<string>,
+  maxResults: number,
+  depth = 0
+): void {
+  if (!node || typeof node !== 'object' || videos.length >= maxResults || depth > 14) {
+    return;
+  }
+
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      collectSearchVideosFromNode(item, videos, seen, maxResults, depth + 1);
+      if (videos.length >= maxResults) return;
+    }
+    return;
+  }
+
+  const record = node as Record<string, unknown>;
+
+  if (record.videoRenderer && typeof record.videoRenderer === 'object') {
+    const mapped = mapVideoRenderer(record.videoRenderer as VideoRenderer);
+    if (mapped && !seen.has(mapped.id)) {
+      seen.add(mapped.id);
+      videos.push(mapped);
+      if (videos.length >= maxResults) return;
+    }
+  }
+
+  if (record.lockupViewModel && typeof record.lockupViewModel === 'object') {
+    const mapped = mapLockupViewModel(record.lockupViewModel as LockupViewModel);
+    if (mapped && !seen.has(mapped.id)) {
+      seen.add(mapped.id);
+      videos.push(mapped);
+      if (videos.length >= maxResults) return;
+    }
+  }
+
+  for (const [key, value] of Object.entries(record)) {
+    if (key === 'videoRenderer' || key === 'lockupViewModel' || key === 'trackingParams') {
+      continue;
+    }
+    if (value && typeof value === 'object') {
+      collectSearchVideosFromNode(value, videos, seen, maxResults, depth + 1);
+      if (videos.length >= maxResults) return;
+    }
+  }
+}
+
+async function scrapeYouTubeSearch(query: string, maxResults: number): Promise<NormalizedYouTubeVideo[]> {
+  // sp=EgIQAQ%3D%3D restricts YouTube search to video items rather than playlist/mix shelves
+  const urls = [
+    `https://www.youtube.com/results?sp=EgIQAQ%3D%3D&search_query=${encodeURIComponent(query)}`,
+    `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`,
+  ];
+
+  for (const url of urls) {
+    const res = await fetch(url, { headers: BROWSER_HEADERS });
+    if (!res.ok) {
+      throw new Error(`YouTube search request failed (${res.status})`);
+    }
+
+    const html = await res.text();
+    const data = extractJsonVar(html, 'ytInitialData');
+    if (!data) {
+      continue;
+    }
+
+    const primaryContents =
+      (
+        data as {
+          contents?: {
+            twoColumnSearchResultsRenderer?: {
+              primaryContents?: unknown;
+            };
+          };
+        }
+      )?.contents?.twoColumnSearchResultsRenderer?.primaryContents ?? data;
+
+    const videos: NormalizedYouTubeVideo[] = [];
+    const seen = new Set<string>();
+    collectSearchVideosFromNode(primaryContents, videos, seen, maxResults);
+
+    if (videos.length > 0) {
+      return videos;
+    }
+  }
+
+  return [];
+}
+
+function runDeduplicated(
+  key: string,
+  fetcher: () => Promise<NormalizedYouTubeVideo[]>
+): Promise<NormalizedYouTubeVideo[]> {
+  const existing = inFlightRequests.get(key);
+  if (existing) {
+    return existing;
+  }
+
+  const promise = fetcher().finally(() => {
+    inFlightRequests.delete(key);
+  });
+  inFlightRequests.set(key, promise);
+  return promise;
+}
+
+export async function searchYouTubeVideos(
+  query: string,
+  maxResults = 20,
+  pageToken?: string
+): Promise<NormalizedYouTubeVideo[]> {
+  const cleanQuery = query.trim();
+  if (!cleanQuery) return [];
+
+  const capped = Math.min(Math.max(maxResults, 1), 50);
+  const cacheKey = `search:${cleanQuery.toLowerCase()}:${capped}:${pageToken || ''}`;
+  const cached = getCached(cacheKey);
+  if (cached) return cached;
+
+  return runDeduplicated(cacheKey, async () => {
+    const apiKey = getApiKey();
+    if (apiKey) {
+      try {
+        let url = `${YT_BASE_URL}/search?part=snippet&type=video&videoCategoryId=10&maxResults=${capped}&q=${encodeURIComponent(
+          cleanQuery
+        )}&key=${encodeURIComponent(apiKey)}`;
+        if (pageToken) {
+          url += `&pageToken=${encodeURIComponent(pageToken)}`;
+        }
+        const res = await fetch(url);
+        if (res.ok) {
+          const data = (await res.json()) as { items?: DataApiItem[] };
+          const ids = (data.items || [])
+            .map((item) => (typeof item.id === 'string' ? item.id : item.id?.videoId))
+            .filter(isValidVideoId);
+          const detailed = await fetchDataApiDetails(ids, apiKey);
+          if (detailed.length > 0) {
+            setCached(cacheKey, detailed);
+            return detailed;
+          }
+        }
+      } catch (err) {
+        console.warn('YouTube Data API search fallback triggered:', err);
+      }
+    }
+
+    const scraped = await scrapeYouTubeSearch(cleanQuery, capped);
+    if (scraped.length > 0) {
+      setCached(cacheKey, scraped);
+    }
+    return scraped;
+  });
+}
+
+export async function getTrendingMusicVideos(
+  maxResults = 20,
+  regionCode = 'US'
+): Promise<NormalizedYouTubeVideo[]> {
+  const capped = Math.min(Math.max(maxResults, 1), 50);
+  const cacheKey = `trending:${regionCode}:${capped}`;
+  const cached = getCached(cacheKey);
+  if (cached) return cached;
+
+  return runDeduplicated(cacheKey, async () => {
+    const apiKey = getApiKey();
+    if (apiKey) {
+      try {
+        const url = `${YT_BASE_URL}/videos?part=snippet,contentDetails,statistics&chart=mostPopular&videoCategoryId=10&maxResults=${capped}&regionCode=${encodeURIComponent(
+          regionCode
+        )}&key=${encodeURIComponent(apiKey)}`;
+        const res = await fetch(url);
+        if (res.ok) {
+          const data = (await res.json()) as { items?: DataApiItem[] };
+          const items = transformDataApiItems(data.items || []);
+          if (items.length > 0) {
+            setCached(cacheKey, items);
+            return items;
+          }
+        }
+      } catch (err) {
+        console.warn('YouTube Data API trending fallback triggered:', err);
+      }
+    }
+
+    const primaryQuery =
+      regionCode && regionCode.toUpperCase() !== 'US'
+        ? `trending music hits ${regionCode} 2026 official video`
+        : 'top trending music hits 2026 official video';
+
+    let scraped = await scrapeYouTubeSearch(primaryQuery, capped);
+    if (scraped.length === 0) {
+      scraped = await scrapeYouTubeSearch('popular official music video hits', capped);
+    }
+
+    if (scraped.length > 0) {
+      setCached(cacheKey, scraped);
+    }
+    return scraped;
+  });
+}
+
+export async function getHomeMusicFeed(
+  recommendedQuery = 'best music mix 2026 official',
+  maxResults = 12,
+  regionCode = 'US'
+): Promise<{
+  recommended: NormalizedYouTubeVideo[];
+  trending: NormalizedYouTubeVideo[];
+  latest: NormalizedYouTubeVideo[];
+}> {
+  const capped = Math.min(Math.max(maxResults, 1), 30);
+  const cleanRecQuery = recommendedQuery.trim() || 'best music mix 2026 official';
+
+  const [recommended, trending, latest] = await Promise.all([
+    searchYouTubeVideos(cleanRecQuery, capped),
+    getTrendingMusicVideos(capped, regionCode),
+    searchYouTubeVideos('new music releases 2026 official', capped),
+  ]);
+
+  const sortedLatest = [...latest].sort(
+    (a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime()
+  );
+
+  return {
+    recommended,
+    trending,
+    latest: sortedLatest,
+  };
+}
+
+export async function warmYouTubeHomeCache(): Promise<void> {
+  try {
+    await getHomeMusicFeed('best music mix 2026 official', 12, 'US');
+  } catch (err) {
+    console.warn('Warm home cache skipped:', err);
+  }
+}
+
+export async function getYouTubeVideoDetails(videoIds: string): Promise<NormalizedYouTubeVideo[]> {
+  const ids = videoIds
+    .split(',')
+    .map((id) => id.trim())
+    .filter(isValidVideoId);
+
+  if (ids.length === 0) return [];
+
+  const normalizedKey = [...ids].sort().join(',');
+  const cacheKey = `details:${normalizedKey}`;
+  const cached = getCached(cacheKey);
+  if (cached) return cached;
+
+  const apiKey = getApiKey();
+  if (apiKey) {
+    try {
+      const items = await fetchDataApiDetails(ids, apiKey);
+      if (items.length > 0) {
+        setCached(cacheKey, items);
+        return items;
+      }
+    } catch (err) {
+      console.warn('YouTube Data API details fallback triggered:', err);
+    }
+  }
+
+  const results = await Promise.all(
+    ids.slice(0, 10).map(async (id): Promise<NormalizedYouTubeVideo | null> => {
+      try {
+        const res = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(id)}`, {
+          headers: BROWSER_HEADERS,
+        });
+        if (!res.ok) return null;
+        const html = await res.text();
+        const playerResp = extractJsonVar(html, 'ytInitialPlayerResponse') as {
+          videoDetails?: {
+            videoId?: string;
+            title?: string;
+            author?: string;
+            lengthSeconds?: string;
+            viewCount?: string;
+            shortDescription?: string;
+          };
+          microformat?: {
+            playerMicroformatRenderer?: {
+              publishDate?: string;
+            };
+          };
+        } | null;
+
+        const details = playerResp?.videoDetails;
+        if (!details || !isValidVideoId(details.videoId)) return null;
+
+        const secs = parseInt(details.lengthSeconds || '0', 10) || 0;
+        const mins = Math.floor(secs / 60);
+        const remSecs = secs % 60;
+        const hrs = Math.floor(mins / 60);
+        const remMins = mins % 60;
+        const duration = hrs > 0 ? `PT${hrs}H${remMins}M${remSecs}S` : `PT${mins}M${remSecs}S`;
+
+        return {
+          id: details.videoId,
+          title: details.title || 'Untitled',
+          channelTitle: details.author || 'YouTube',
+          thumbnails: buildThumbnails(details.videoId),
+          viewCount: details.viewCount || '0',
+          publishedAt: playerResp?.microformat?.playerMicroformatRenderer?.publishDate || new Date().toISOString(),
+          duration,
+          description: details.shortDescription || '',
+        };
+      } catch {
+        return null;
+      }
+    })
+  );
+
+  const valid = results.filter((v): v is NormalizedYouTubeVideo => v !== null);
+  setCached(cacheKey, valid);
+  return valid;
+}
+
+export async function getRelatedMusicVideos(
+  videoId: string,
+  maxResults = 10
+): Promise<NormalizedYouTubeVideo[]> {
+  if (!isValidVideoId(videoId)) return [];
+
+  const capped = Math.min(Math.max(maxResults, 1), 30);
+  const cacheKey = `related:${videoId}:${capped}`;
+  const cached = getCached(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const res = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`, {
+      headers: BROWSER_HEADERS,
+    });
+    if (res.ok) {
+      const html = await res.text();
+      const data = extractJsonVar(html, 'ytInitialData') as {
+        contents?: {
+          twoColumnWatchNextResults?: {
+            secondaryResults?: {
+              secondaryResults?: {
+                results?: Array<{
+                  compactVideoRenderer?: VideoRenderer;
+                  lockupViewModel?: LockupViewModel;
+                }>;
+              };
+            };
+          };
+        };
+      } | null;
+
+      const secondaryResults =
+        data?.contents?.twoColumnWatchNextResults?.secondaryResults?.secondaryResults?.results || [];
+
+      const collected: NormalizedYouTubeVideo[] = [];
+      const seen = new Set<string>([videoId]);
+
+      const pushCandidate = (item: {
+        compactVideoRenderer?: VideoRenderer;
+        lockupViewModel?: LockupViewModel;
+      }) => {
+        const mapped = item.compactVideoRenderer
+          ? mapVideoRenderer(item.compactVideoRenderer)
+          : item.lockupViewModel
+            ? mapLockupViewModel(item.lockupViewModel)
+            : null;
+
+        if (mapped && !seen.has(mapped.id)) {
+          seen.add(mapped.id);
+          collected.push(mapped);
+        }
+      };
+
+      for (const entry of secondaryResults) {
+        if (entry.compactVideoRenderer || entry.lockupViewModel) {
+          pushCandidate(entry);
+        } else {
+          const nested = (
+            entry as {
+              itemSectionRenderer?: {
+                contents?: Array<{
+                  compactVideoRenderer?: VideoRenderer;
+                  lockupViewModel?: LockupViewModel;
+                }>;
+              };
+            }
+          ).itemSectionRenderer?.contents;
+
+          if (Array.isArray(nested)) {
+            for (const sub of nested) {
+              pushCandidate(sub);
+              if (collected.length >= capped) break;
+            }
+          }
+        }
+        if (collected.length >= capped) break;
+      }
+
+      if (collected.length > 0) {
+        setCached(cacheKey, collected);
+        return collected;
+      }
+
+      // Fallback using the current video's title/author
+      const playerResp = extractJsonVar(html, 'ytInitialPlayerResponse') as {
+        videoDetails?: { title?: string; author?: string };
+      } | null;
+      const seedQuery = `${playerResp?.videoDetails?.author || ''} ${
+        playerResp?.videoDetails?.title || ''
+      }`.trim();
+
+      if (seedQuery) {
+        const searchFallback = await scrapeYouTubeSearch(`${seedQuery} music`, capped + 2);
+        const filtered = searchFallback.filter((v) => v.id !== videoId).slice(0, capped);
+        setCached(cacheKey, filtered);
+        return filtered;
+      }
+    }
+  } catch (err) {
+    console.warn('Related videos fetch error:', err);
+  }
+
+  return [];
+}
+
+export default async function handler(req: Request, res: Response) {
+  if (req.method !== 'GET') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  const action = typeof req.query.action === 'string' ? req.query.action : 'search';
+  const maxResults = typeof req.query.maxResults === 'string' ? parseInt(req.query.maxResults, 10) || 20 : 20;
+
+  try {
+    if (action === 'home') {
+      const regionCode = typeof req.query.regionCode === 'string' ? req.query.regionCode : 'US';
+      const recommendedQuery = typeof req.query.q === 'string' ? req.query.q : 'best music mix 2026 official';
+      const feed = await getHomeMusicFeed(recommendedQuery, maxResults, regionCode);
+      res.setHeader('Cache-Control', 'public, max-age=180');
+      return res.status(200).json(feed);
+    }
+
+    if (action === 'trending') {
+      const regionCode = typeof req.query.regionCode === 'string' ? req.query.regionCode : 'US';
+      const items = await getTrendingMusicVideos(maxResults, regionCode);
+      res.setHeader('Cache-Control', 'public, max-age=180');
+      return res.status(200).json({ items });
+    }
+
+    if (action === 'search') {
+      const q = typeof req.query.q === 'string' ? req.query.q : '';
+      if (!q.trim()) {
+        return res.status(400).json({ error: 'Query parameter "q" is required' });
+      }
+      const pageToken = typeof req.query.pageToken === 'string' ? req.query.pageToken : undefined;
+      const items = await searchYouTubeVideos(q, maxResults, pageToken);
+      res.setHeader('Cache-Control', 'public, max-age=180');
+      return res.status(200).json({ items });
+    }
+
+    if (action === 'details') {
+      const ids = typeof req.query.ids === 'string' ? req.query.ids : '';
+      const items = await getYouTubeVideoDetails(ids);
+      return res.status(200).json({ items });
+    }
+
+    if (action === 'related') {
+      const videoId = typeof req.query.videoId === 'string' ? req.query.videoId : '';
+      if (!videoId) {
+        return res.status(400).json({ error: 'Query parameter "videoId" is required' });
+      }
+      const items = await getRelatedMusicVideos(videoId, maxResults);
+      return res.status(200).json({ items });
+    }
+
+    return res.status(400).json({ error: `Unknown action: ${action}` });
+  } catch (error) {
+    console.error('YouTube proxy error:', error);
+    return res.status(500).json({
+      error: error instanceof Error ? error.message : 'Failed to fetch YouTube data',
+    });
+  }
+}

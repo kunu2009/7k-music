@@ -1,58 +1,36 @@
-import { VercelRequest, VercelResponse } from '@vercel/node';
+import { Request, Response } from 'express';
+import { searchYouTubeVideos } from './youtube';
 
-export default async function handler(
-  req: VercelRequest,
-  res: VercelResponse
-) {
-  // Only allow GET requests
+export default async function handler(req: Request, res: Response) {
+  if (req.method === 'OPTIONS') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    return res.status(204).end();
+  }
+
   if (req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
   const { q, maxResults = '25' } = req.query;
 
-  // Validate query parameter
   if (!q || typeof q !== 'string' || q.trim().length === 0) {
     return res.status(400).json({ error: 'Query parameter "q" is required' });
   }
 
-  const apiKey = process.env.VITE_YOUTUBE_API_KEY;
-  if (!apiKey) {
-    console.error('❌ YouTube API key not found in environment');
-    return res.status(500).json({ error: 'YouTube API key not configured' });
-  }
-
   try {
-    const maxRes = Math.min(Number(maxResults), 50); // Cap at 50
-    const url = new URL('https://www.googleapis.com/youtube/v3/search');
-    url.searchParams.append('part', 'snippet');
-    url.searchParams.append('type', 'video');
-    url.searchParams.append('videoCategoryId', '10'); // Music category
-    url.searchParams.append('maxResults', maxRes.toString());
-    url.searchParams.append('q', q.trim());
-    url.searchParams.append('key', apiKey);
+    const maxRes = Math.min(Number(maxResults) || 25, 50);
+    const videos = await searchYouTubeVideos(q.trim(), maxRes);
 
-    const response = await fetch(url.toString());
-
-    if (!response.ok) {
-      console.error(`YouTube API error: ${response.status} ${response.statusText}`);
-      return res.status(response.status).json({
-        error: `YouTube API error: ${response.statusText}`,
-      });
-    }
-
-    const data = await response.json();
-
-    // Transform results for Flutter (simpler format)
-    const results = data.items.map((item: any) => ({
-      id: item.id.videoId,
-      title: item.snippet.title,
-      artist: item.snippet.channelTitle,
-      thumbnail: item.snippet.thumbnails?.medium?.url || item.snippet.thumbnails?.default?.url,
-      description: item.snippet.description,
+    const results = videos.map((video) => ({
+      id: video.id,
+      title: video.title,
+      artist: video.channelTitle,
+      thumbnail: video.thumbnails.medium || video.thumbnails.default,
+      description: video.description,
     }));
 
-    // Add CORS headers for mobile apps
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');

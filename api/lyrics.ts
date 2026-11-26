@@ -1,4 +1,4 @@
-import { VercelRequest, VercelResponse } from '@vercel/node';
+import { Request as VercelRequest, Response as VercelResponse } from 'express';
 
 type LrcLibItem = {
   id?: number;

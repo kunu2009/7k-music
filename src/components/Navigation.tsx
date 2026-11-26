@@ -1,64 +1,156 @@
 import React from 'react';
-import { NavLink } from 'react-router-dom';
-import { Home, Search, Heart, Library, Sparkles, Radio, Smartphone, Settings } from 'lucide-react';
+import { NavLink, Link } from 'react-router-dom';
+import { Home, Search, Library, Compass, Settings } from 'lucide-react';
+import { useLayout } from '@/context/LayoutContext';
+import { PWAInstallButton } from '@/components/PWAInstallButton';
+
+const NAV_ITEMS = [
+  { to: '/', icon: Home, label: 'Home' },
+  { to: '/search', icon: Search, label: 'Search' },
+  { to: '/my-music', icon: Library, label: 'Library' },
+  { to: '/categories', icon: Compass, label: 'Explore' },
+  { to: '/settings', icon: Settings, label: 'Settings' },
+];
 
 export const Navigation: React.FC = () => {
-  const navItems = [
-    { to: '/', icon: Home, label: 'Home' },
-    { to: '/search', icon: Search, label: 'Search' },
-    { to: '/my-music', icon: Library, label: 'My Music' },
-    { to: '/categories', icon: Sparkles, label: 'Categories' },
-    { to: '/downloads', icon: Smartphone, label: 'Downloads' },
-    { to: '/favorites', icon: Heart, label: 'Favorites' },
-    { to: '/settings', icon: Settings, label: 'Settings' },
-  ];
+  const { navMode } = useLayout();
+
+  if (navMode === 'sidebar') {
+    return (
+      <aside
+        aria-label="Primary navigation"
+        className="fixed top-0 left-0 bottom-0 z-40 w-16 md:w-56 glass-chrome border-r border-blue-200/15 flex flex-col justify-between py-4 px-2 md:px-3 safe-pad-top safe-pad-bottom"
+      >
+        <div className="space-y-6">
+          <Link
+            to="/"
+            className="flex items-center justify-center md:justify-start gap-2.5 px-1 md:px-2 py-1 min-h-[44px]"
+          >
+            <img
+              src="/7kmusic.png"
+              alt="7K Music"
+              className="w-8 h-8 rounded-lg object-contain shrink-0"
+            />
+            <span className="hidden md:inline font-semibold text-base text-white tracking-tight whitespace-nowrap shrink-0">
+              7K Music
+            </span>
+          </Link>
+
+          <nav className="flex flex-col gap-1.5">
+            {NAV_ITEMS.map(({ to, icon: Icon, label }) => (
+              <NavLink
+                key={to}
+                to={to}
+                title={label}
+                aria-label={label}
+                className={({ isActive }) =>
+                  `flex items-center justify-center md:justify-start gap-3 px-2 md:px-3 py-2.5 min-h-[44px] rounded-xl text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    isActive
+                      ? 'bg-blue-400/20 text-white border border-blue-200/25'
+                      : 'text-blue-100/70 hover:text-white hover:bg-white/5 border border-transparent'
+                  }`
+                }
+              >
+                <Icon className="w-5 h-5 shrink-0" />
+                <span className="hidden md:inline">{label}</span>
+              </NavLink>
+            ))}
+          </nav>
+        </div>
+
+        <div className="flex flex-col items-center md:items-stretch gap-2 pt-3 border-t border-blue-200/10">
+          <div className="md:hidden">
+            <PWAInstallButton compact />
+          </div>
+          <div className="hidden md:block">
+            <PWAInstallButton fullWidth />
+          </div>
+        </div>
+      </aside>
+    );
+  }
 
   return (
-    <nav className="fixed top-0 left-0 right-0 z-40 safe-pad-top px-3 sm:px-4 pt-2 sm:pt-3">
-      <div className="glass-surface rounded-2xl border-white/20">
-        <div className="container mx-auto px-2 sm:px-4">
-          <div className="flex items-center justify-between h-14 sm:h-16 gap-2">
-          {/* Logo */}
-          <div className="flex items-center gap-2.5 flex-shrink-0 min-w-0">
-            <img 
-              src="/7kmusic.png" 
-              alt="7K Music" 
-              className="w-8 h-8 sm:w-9 sm:h-9 object-contain rounded-xl"
+    <>
+      {/* Desktop Top Navigation Bar (3-Zone Contract) */}
+      <header className="hidden md:block fixed top-0 left-0 right-0 z-40 glass-chrome border-b border-blue-200/12 safe-pad-top">
+        <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between gap-8">
+          {/* Zone 1: Brand Wordmark */}
+          <Link
+            to="/"
+            className="flex items-center gap-2.5 whitespace-nowrap shrink-0"
+          >
+            <img
+              src="/7kmusic.png"
+              alt="7K Music"
+              className="w-8 h-8 rounded-lg object-contain shrink-0"
             />
-            <div className="hidden sm:block min-w-0">
-              <h1 className="text-white font-bold text-base sm:text-lg truncate">7K Music</h1>
-              <p className="text-blue-100/75 text-[11px] hidden md:block">Cinematic Streaming Experience</p>
-            </div>
-          </div>
+            <span className="font-semibold text-base text-white tracking-tight whitespace-nowrap shrink-0">
+              7K Music
+            </span>
+          </Link>
 
-          {/* Navigation Links */}
-          <div className="flex items-center gap-0.5 sm:gap-1 flex-1 justify-center overflow-x-auto scrollbar-hide">
-            {navItems.map(({ to, icon: Icon, label }) => (
+          {/* Zone 2: Clean Typography Nav Links */}
+          <nav className="flex items-center gap-7" aria-label="Primary navigation">
+            {NAV_ITEMS.map(({ to, label }) => (
               <NavLink
                 key={to}
                 to={to}
                 className={({ isActive }) =>
-                  `flex items-center gap-1 sm:gap-2 px-2 sm:px-4 py-1.5 sm:py-2 rounded-full transition-all duration-200 whitespace-nowrap interactive-lift ${
+                  `relative py-2 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
                     isActive
-                      ? 'bg-blue-500/70 text-white shadow-lg shadow-blue-900/40 motion-glow'
-                      : 'text-blue-100/80 hover:bg-blue-500/25 hover:text-white'
+                      ? 'text-white after:absolute after:left-0 after:right-0 after:bottom-0 after:h-[2px] after:bg-blue-300 after:rounded-full'
+                      : 'text-blue-100/70 hover:text-white'
                   }`
                 }
               >
-                <Icon className="w-4 h-4 sm:w-5 sm:h-5 flex-shrink-0" />
-                <span className="text-xs sm:text-sm font-medium hidden sm:inline">{label}</span>
+                {label}
               </NavLink>
             ))}
-          </div>
+          </nav>
 
-          {/* Legal Notice - Hidden on small screens */}
-          <div className="hidden xl:flex items-center gap-2 text-xs text-blue-100/70 flex-shrink-0">
-            <Radio className="w-3.5 h-3.5" />
-            <span>Streaming via YouTube API</span>
+          {/* Zone 3: Single Primary Action */}
+          <div className="flex items-center justify-end gap-3 shrink-0 min-w-[116px]">
+            <PWAInstallButton />
+            <Link
+              to="/search"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200/20 bg-white/5 hover:bg-white/10 px-3.5 py-2 text-xs font-medium text-blue-50 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span>Find Music</span>
+            </Link>
           </div>
         </div>
-      </div>
-      </div>
-    </nav>
+      </header>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav
+        aria-label="Mobile navigation"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 glass-chrome border-t border-blue-200/15 safe-pad-bottom"
+      >
+        <div className="grid grid-cols-5 h-16 items-center px-1">
+          {NAV_ITEMS.map(({ to, icon: Icon, label }) => (
+            <NavLink
+              key={to}
+              to={to}
+              className={({ isActive }) =>
+                `flex flex-col items-center justify-center min-h-[44px] py-1 rounded-xl transition-colors whitespace-nowrap ${
+                  isActive ? 'text-blue-200' : 'text-blue-100/60 hover:text-white'
+                }`
+              }
+            >
+              {({ isActive }) => (
+                <>
+                  <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.25]' : ''}`} />
+                  <span className="text-[10px] font-medium tracking-tight mt-1 leading-none">
+                    {label}
+                  </span>
+                </>
+              )}
+            </NavLink>
+          ))}
+        </div>
+      </nav>
+    </>
   );
 };

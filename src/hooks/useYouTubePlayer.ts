@@ -42,41 +42,58 @@ export function useYouTubePlayer(options: UseYouTubePlayerOptions = {}) {
     }
   }, [getPreferredQuality]);
 
-  // Load YouTube IFrame API
-  useEffect(() => {
-    // Check if API is already loaded
+  const apiLoadRequestedRef = useRef(false);
+
+  const ensureApiLoaded = useCallback(() => {
     if (window.YT && window.YT.Player) {
-      console.log('✅ YouTube IFrame API Already Loaded');
       setApiReady(true);
       return;
     }
 
-    // Check if script is already in the document
+    if (apiLoadRequestedRef.current) return;
+    apiLoadRequestedRef.current = true;
+
     const existingScript = document.querySelector('script[src*="youtube.com/iframe_api"]');
     if (existingScript) {
-      // Script exists but API might not be ready yet
-      const checkAPI = setInterval(() => {
+      const checkAPI = window.setInterval(() => {
         if (window.YT && window.YT.Player) {
-          console.log('✅ YouTube IFrame API Ready (from existing script)');
           setApiReady(true);
-          clearInterval(checkAPI);
+          window.clearInterval(checkAPI);
         }
       }, 100);
-      return () => clearInterval(checkAPI);
+      return;
     }
 
-    // Create script tag
-    const tag = document.createElement('script');
-    tag.src = 'https://www.youtube.com/iframe_api';
-    const firstScriptTag = document.getElementsByTagName('script')[0];
-    firstScriptTag.parentNode?.insertBefore(tag, firstScriptTag);
-
-    // The API will call this function when ready
+    const previousReady = window.onYouTubeIframeAPIReady;
     window.onYouTubeIframeAPIReady = () => {
-      console.log('✅ YouTube IFrame API Ready');
+      previousReady?.();
       setApiReady(true);
     };
+
+    const tag = document.createElement('script');
+    tag.src = 'https://www.youtube.com/iframe_api';
+    tag.async = true;
+    const firstScriptTag = document.getElementsByTagName('script')[0];
+    if (firstScriptTag?.parentNode) {
+      firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
+    } else {
+      document.head.appendChild(tag);
+    }
   }, []);
+
+  // Warm the YouTube IFrame API asynchronously after first paint so initial feed renders fast
+  useEffect(() => {
+    if (window.YT && window.YT.Player) {
+      setApiReady(true);
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      ensureApiLoaded();
+    }, 2200);
+
+    return () => window.clearTimeout(timer);
+  }, [ensureApiLoaded]);
 
   // Initialize player
   const initializePlayer = useCallback((elementId: string, videoId?: string) => {
@@ -180,7 +197,7 @@ export function useYouTubePlayer(options: UseYouTubePlayerOptions = {}) {
     } catch (error) {
       console.error('Error initializing player:', error);
     }
-  }, [options]);
+  }, [options, applyPlaybackQuality]);
 
   // Progress tracking
   const startProgressTracking = () => {
@@ -291,6 +308,7 @@ export function useYouTubePlayer(options: UseYouTubePlayerOptions = {}) {
     currentTime,
     duration,
     apiReady,
+    ensureApiLoaded,
     initializePlayer,
     play,
     pause,

@@ -55,14 +55,16 @@ export function NowPlayingPage() {
   } | null>(null);
   const [metadataLoading, setMetadataLoading] = useState(false);
 
-  if (!currentVideo) {
-    navigate('/');
-    return null;
-  }
-
-  const favorite = isFavorite(currentVideo.id);
+  const favorite = currentVideo ? isFavorite(currentVideo.id) : false;
 
   useEffect(() => {
+    if (!currentVideo) {
+      navigate('/');
+    }
+  }, [currentVideo, navigate]);
+
+  useEffect(() => {
+    if (!currentVideo) return;
     let mounted = true;
 
     const loadLyrics = async () => {
@@ -89,9 +91,10 @@ export function NowPlayingPage() {
     return () => {
       mounted = false;
     };
-  }, [currentVideo.id, currentVideo.title, currentVideo.channelTitle]);
+  }, [currentVideo]);
 
   useEffect(() => {
+    if (!currentVideo) return;
     let mounted = true;
 
     const loadMetadata = async () => {
@@ -121,7 +124,11 @@ export function NowPlayingPage() {
     return () => {
       mounted = false;
     };
-  }, [currentVideo.id, currentVideo.title, currentVideo.channelTitle]);
+  }, [currentVideo]);
+
+  if (!currentVideo) {
+    return null;
+  }
 
   const handleToggleFavorite = async () => {
     if (favorite) {
@@ -186,32 +193,34 @@ export function NowPlayingPage() {
   };
 
   return (
-    <div className="min-h-screen text-white overflow-y-auto bg-[radial-gradient(circle_at_10%_0%,rgba(125,157,255,0.35),transparent_40%),radial-gradient(circle_at_90%_0%,rgba(71,119,255,0.28),transparent_36%),linear-gradient(180deg,#070b18,#0d1734_55%,#090f22)]">
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 pb-8 pt-4 lg:px-8">
+    <div className="app-page min-w-0 w-full overflow-x-hidden px-3.5 sm:px-6 lg:px-8 pt-4 md:pt-7 text-white">
+      <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 sm:gap-8 min-w-0">
         {/* Header */}
         <div className="flex items-center justify-between gap-3">
           <button
             onClick={withHaptic(() => navigate(-1))}
-            className="pill-action p-2.5"
+            aria-label="Go back"
+            className="min-h-[44px] min-w-[44px] rounded-xl glass-surface inline-flex items-center justify-center text-blue-100 hover:text-white transition-colors"
           >
-            <ChevronDown className="w-6 h-6" />
+            <ChevronDown className="w-5 h-5" />
           </button>
           <div className="text-center">
-            <p className="text-sm text-blue-100/80 tracking-wide">Now Playing</p>
-            <p className="hidden sm:block text-xs text-blue-100/55 mt-1">Desktop layout keeps the player, facts, and lyrics visible together</p>
+            <p className="text-sm font-medium text-blue-100/85 tracking-wide">Now Playing</p>
           </div>
-          <button className="pill-action p-2.5">
-            <MoreVertical className="w-6 h-6" />
+          <button
+            onClick={withHaptic(() => navigate('/my-music'))}
+            aria-label="Library"
+            className="min-h-[44px] min-w-[44px] rounded-xl glass-surface inline-flex items-center justify-center text-blue-100 hover:text-white transition-colors"
+          >
+            <MoreVertical className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(320px,0.9fr)]">
-          <main className="min-w-0 space-y-6">
+        <div className="grid grid-cols-1 gap-6 sm:gap-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.9fr)] min-w-0">
+          <main className="min-w-0 space-y-5 sm:space-y-6">
             {/* Video Area */}
-            <div className="w-full">
-              <div className="mx-auto w-full max-w-[920px] aspect-video rounded-[28px] glass-surface relative overflow-hidden">
-                <div className="absolute -top-16 -left-16 w-48 h-48 bg-blue-500/30 blur-3xl" />
-                <div className="absolute -bottom-12 -right-12 w-52 h-52 bg-cyan-400/20 blur-3xl" />
+            <div className="w-full min-w-0">
+              <div className="mx-auto w-full max-w-[920px] aspect-video rounded-2xl sm:rounded-3xl glass-surface relative overflow-hidden">
                 <div id="youtube-player-host" className="absolute inset-0 z-[1]" />
                 {isLoadingState && (
                   <div className="absolute inset-0 p-4 animate-pulse">
@@ -222,9 +231,9 @@ export function NowPlayingPage() {
             </div>
 
             {/* Song Info */}
-            <div className="space-y-4">
-              <div>
-                <h1 className="text-2xl sm:text-4xl font-bold mb-2 truncate">{currentVideo.title}</h1>
+            <div className="space-y-4 min-w-0">
+              <div className="min-w-0">
+                <h1 className="text-xl sm:text-3xl font-bold mb-1.5 line-clamp-2 leading-tight">{currentVideo.title}</h1>
                 <p className="text-blue-100/75 truncate text-sm sm:text-base">{currentVideo.channelTitle}</p>
                 {(playerStatus === 'loading' || playerStatus === 'buffering' || playerStatus === 'error') && (
                   <p className="text-xs text-blue-100/70 mt-2">
@@ -238,35 +247,27 @@ export function NowPlayingPage() {
               </div>
 
               {/* Progress Bar */}
-              <div className="glass-surface rounded-2xl px-4 py-4">
-                <svg viewBox="0 0 360 36" className="w-full h-9 mb-3 opacity-85" aria-hidden="true">
-                  <defs>
-                    <linearGradient id="waveGradient" x1="0" x2="1" y1="0" y2="0">
-                      <stop offset="0%" stopColor="#8cb6ff" stopOpacity="0.35" />
-                      <stop offset="50%" stopColor="#d4e4ff" stopOpacity="0.95" />
-                      <stop offset="100%" stopColor="#7aa1ff" stopOpacity="0.35" />
-                    </linearGradient>
-                  </defs>
-                  <path d="M0 18 Q8 8 16 18 T32 18 T48 18 T64 18 T80 18 T96 18 T112 18 T128 18 T144 18 T160 18 T176 18 T192 18 T208 18 T224 18 T240 18 T256 18 T272 18 T288 18 T304 18 T320 18 T336 18 T352 18" stroke="url(#waveGradient)" strokeWidth="2.2" fill="none" />
-                </svg>
+              <div className="glass-surface rounded-2xl px-4 py-3.5">
                 <div
                   onPointerDown={handleSeekStart}
                   onPointerMove={handleSeekMove}
                   onPointerUp={handleSeekEnd}
                   onPointerCancel={handleSeekEnd}
                   onPointerLeave={handleSeekEnd}
-                  className="relative h-1.5 bg-white/15 rounded-full cursor-pointer group"
+                  className="py-2.5 cursor-pointer group touch-none"
                 >
-                  <div
-                    className="absolute h-full bg-gradient-to-r from-blue-300 to-indigo-200 rounded-full transition-all"
-                    style={{ width: `${progress}%` }}
-                  />
-                  <div
-                    className="absolute w-4 h-4 bg-white rounded-full shadow-lg transform -translate-y-1/2 top-1/2 opacity-0 group-hover:opacity-100 transition"
-                    style={{ left: `${progress}%`, marginLeft: '-8px' }}
-                  />
+                  <div className="relative h-1.5 bg-white/15 rounded-full">
+                    <div
+                      className="absolute h-full bg-gradient-to-r from-blue-300 to-indigo-200 rounded-full"
+                      style={{ width: `${progress}%` }}
+                    />
+                    <div
+                      className="absolute w-4 h-4 bg-white rounded-full shadow-lg transform -translate-y-1/2 top-1/2 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
+                      style={{ left: `${progress}%`, marginLeft: '-8px' }}
+                    />
+                  </div>
                 </div>
-                <div className="flex justify-between text-xs text-blue-100/70 mt-2">
+                <div className="flex justify-between text-xs text-blue-100/70 tabular-nums mt-1">
                   <span>{formatTime(activeTime)}</span>
                   <span>-{formatTime(Math.max(duration - activeTime, 0))}</span>
                 </div>
@@ -276,11 +277,12 @@ export function NowPlayingPage() {
             {/* Controls */}
             <div className="space-y-4">
               {/* Secondary Controls */}
-              <div className="flex items-center justify-between glass-surface rounded-2xl px-4 py-3">
+              <div className="flex items-center justify-between glass-surface rounded-2xl px-4 py-2.5">
                 <button
                   onClick={withHaptic(toggleShuffle)}
-                  className={`p-2 rounded-full transition ${
-                    shuffle ? 'text-blue-100' : 'text-blue-100/60 hover:text-white'
+                  aria-label="Toggle shuffle"
+                  className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl transition ${
+                    shuffle ? 'text-blue-200 bg-white/10' : 'text-blue-100/60 hover:text-white'
                   }`}
                 >
                   <Shuffle className="w-5 h-5" />
@@ -288,7 +290,8 @@ export function NowPlayingPage() {
 
                 <button
                   onClick={withHaptic(handleToggleFavorite)}
-                  className={`p-2 rounded-full transition ${
+                  aria-label={favorite ? 'Remove from favorites' : 'Add to favorites'}
+                  className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl transition ${
                     favorite ? 'text-rose-400' : 'text-blue-100/60 hover:text-white'
                   }`}
                 >
@@ -297,29 +300,32 @@ export function NowPlayingPage() {
 
                 <button
                   onClick={withHaptic(toggleRepeat)}
-                  className={`p-2 rounded-full transition relative ${
-                    repeat !== 'off' ? 'text-blue-100' : 'text-blue-100/60 hover:text-white'
+                  aria-label="Toggle repeat"
+                  className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl transition relative ${
+                    repeat !== 'off' ? 'text-blue-200 bg-white/10' : 'text-blue-100/60 hover:text-white'
                   }`}
                 >
                   <Repeat className="w-5 h-5" />
                   {repeat === 'one' && (
-                    <span className="absolute top-0 right-0 w-2 h-2 bg-blue-200 rounded-full" />
+                    <span className="absolute top-2 right-2 w-2 h-2 bg-blue-200 rounded-full" />
                   )}
                 </button>
               </div>
 
               {/* Main Controls */}
-              <div className="flex items-center justify-center gap-4">
+              <div className="flex items-center justify-center gap-4 sm:gap-6">
                 <button
                   onClick={withHaptic(previous)}
-                  className="p-3 hover:bg-white/10 active:scale-95 rounded-full transition-all"
+                  aria-label="Previous track"
+                  className="min-h-[48px] min-w-[48px] inline-flex items-center justify-center hover:bg-white/10 active:scale-95 rounded-full transition-all"
                 >
-                  <SkipBack className="w-7 h-7" />
+                  <SkipBack className="w-6 h-6 sm:w-7 sm:h-7" />
                 </button>
 
                 <button
                   onClick={withHaptic(playPause, 'medium')}
-                  className="w-16 h-16 bg-gradient-to-b from-blue-100 to-white active:scale-95 rounded-full flex items-center justify-center transition shadow-[0_0_40px_rgba(175,199,255,0.7)] hover:scale-105"
+                  aria-label={isPlaying ? 'Pause' : 'Play'}
+                  className="w-16 h-16 bg-gradient-to-b from-blue-100 to-white active:scale-95 rounded-full flex items-center justify-center transition shadow-[0_0_32px_rgba(175,199,255,0.55)] hover:scale-105"
                 >
                   {isPlaying ? (
                     <Pause className="w-8 h-8 text-slate-900 fill-slate-900" />
@@ -330,32 +336,34 @@ export function NowPlayingPage() {
 
                 <button
                   onClick={withHaptic(next)}
-                  className="p-3 hover:bg-white/10 active:scale-95 rounded-full transition-all"
+                  aria-label="Next track"
+                  className="min-h-[48px] min-w-[48px] inline-flex items-center justify-center hover:bg-white/10 active:scale-95 rounded-full transition-all"
                 >
-                  <SkipForward className="w-7 h-7" />
+                  <SkipForward className="w-6 h-6 sm:w-7 sm:h-7" />
                 </button>
               </div>
 
               {/* Bottom Controls */}
               <div className="flex items-center justify-between">
-                <button className="p-2 text-blue-100/60 hover:text-white transition">
-                  <Volume2 className="w-5 h-5" />
-                </button>
+                <span className="p-2 text-blue-100/60 inline-flex items-center gap-1.5 text-xs">
+                  <Volume2 className="w-4 h-4" />
+                  <span className="hidden sm:inline">Stream Ready</span>
+                </span>
 
                 <button
-                  onClick={withHaptic(() => navigate('/playlists'))}
-                  className="pill-action flex items-center gap-2 px-4 py-2"
+                  onClick={withHaptic(() => navigate('/my-music'))}
+                  className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] rounded-xl glass-surface text-xs font-medium text-blue-100 hover:text-white transition-colors"
                 >
-                  <ListMusic className="w-5 h-5" />
-                  <span className="text-sm">{queue.length} in queue</span>
+                  <ListMusic className="w-4 h-4" />
+                  <span className="tabular-nums">{queue.length} in queue</span>
                 </button>
               </div>
             </div>
           </main>
 
-          <aside className="min-w-0 space-y-6 lg:sticky lg:top-28 self-start">
+          <aside className="min-w-0 space-y-5 lg:sticky lg:top-24 self-start">
             {metadata && (
-              <div className="glass-surface rounded-2xl p-4 border border-blue-200/10">
+              <div className="glass-surface rounded-2xl p-4">
                 <div className="flex items-center justify-between gap-3 mb-3">
                   <h3 className="text-white font-semibold">Track Facts</h3>
                   {metadata.url && (
@@ -379,7 +387,7 @@ export function NowPlayingPage() {
                   {metadata.releaseDate && (
                     <div className="rounded-xl bg-white/5 px-3 py-2">
                       <div className="text-blue-100/60 text-xs uppercase tracking-wide">First release</div>
-                      <div className="text-white mt-1">{metadata.releaseDate}</div>
+                      <div className="text-white mt-1 tabular-nums">{metadata.releaseDate}</div>
                     </div>
                   )}
                   {metadata.country && (
@@ -391,12 +399,8 @@ export function NowPlayingPage() {
                   {metadata.genres && metadata.genres.length > 0 && (
                     <div className="rounded-xl bg-white/5 px-3 py-2">
                       <div className="text-blue-100/60 text-xs uppercase tracking-wide">Genres</div>
-                      <div className="text-white mt-1 flex flex-wrap gap-2">
-                        {metadata.genres.map((genre) => (
-                          <span key={genre} className="px-2.5 py-1 rounded-full bg-blue-500/15 text-blue-50 text-xs">
-                            {genre}
-                          </span>
-                        ))}
+                      <div className="text-blue-50/90 mt-1 text-xs">
+                        {metadata.genres.join(' · ')}
                       </div>
                     </div>
                   )}
@@ -415,7 +419,7 @@ export function NowPlayingPage() {
                 <p className="text-blue-100/75 text-sm">Loading lyrics...</p>
               ) : (
                 <>
-                  <p className="text-blue-100/80 text-sm whitespace-pre-wrap leading-6 max-h-[32rem] overflow-auto pr-1">
+                  <p className="text-blue-100/80 text-sm whitespace-pre-wrap leading-6 max-h-[28rem] overflow-auto pr-1">
                     {lyrics}
                   </p>
                   {lyrics.startsWith('Lyrics not found') && lyricsSuggestions.length > 0 && (
@@ -449,8 +453,6 @@ export function NowPlayingPage() {
           </aside>
         </div>
       </div>
-
-      <div className="h-8 safe-space-bottom" />
     </div>
   );
 }

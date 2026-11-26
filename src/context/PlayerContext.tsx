@@ -45,6 +45,7 @@ interface PlayerContextType {
 
 const PlayerContext = createContext<PlayerContextType | undefined>(undefined);
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const usePlayer = () => {
   const context = useContext(PlayerContext);
   if (!context) {
@@ -74,6 +75,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     duration,
     apiReady,
     isReady,
+    ensureApiLoaded,
     initializePlayer,
     play,
     pause,
@@ -146,6 +148,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setQueue(Array.isArray(persisted.queue) ? persisted.queue : []);
       setCurrentIndex(typeof persisted.currentIndex === 'number' ? persisted.currentIndex : 0);
       setCurrentVideo(persisted.currentVideo || null);
+      if (persisted.currentVideo) {
+        ensureApiLoaded();
+      }
       setRepeat(persisted.repeat || 'off');
       setShuffle(!!persisted.shuffle);
       setIsMuted(!!persisted.isMuted);
@@ -155,7 +160,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } finally {
       hasRestoredStateRef.current = true;
     }
-  }, []);
+  }, [ensureApiLoaded]);
 
   useEffect(() => {
     if (!apiReady || !isReady || !currentVideo) {
@@ -218,8 +223,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const playVideo = (video: YouTubeVideo, newQueue?: YouTubeVideo[]) => {
-    console.log('🎵 Playing video:', video.title, 'API Ready:', apiReady, 'Player Ready:', isReady);
-    
+    ensureApiLoaded();
     setCurrentVideo(video);
     
     if (newQueue) {
@@ -236,10 +240,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     
     // Wait for both API and Player to be ready
     if (!apiReady || !isReady) {
-      console.warn('⚠️ Player not ready yet, waiting... API:', apiReady, 'Player:', isReady);
       pendingVideoRef.current = video;
     } else {
-      console.log('✅ Player ready, loading video immediately');
       loadVideo(video, true);
     }
     
@@ -248,10 +250,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const playPause = () => {
-    console.log('⏯️ PlayPause - isPlaying:', isPlaying, 'API Ready:', apiReady);
-    
+    ensureApiLoaded();
     if (!apiReady) {
-      console.warn('⚠️ YouTube API not ready yet');
       return;
     }
 
