@@ -7,6 +7,7 @@ import lyricsHandler from "./api/lyrics";
 import musicbrainzHandler from "./api/musicbrainz";
 import searchHandler from "./api/search";
 import youtubeHandler, { warmYouTubeHomeCache } from "./api/youtube";
+import discoverHandler, { warmDiscoverCatalogCache } from "./api/discover";
 import robotsHandler from "./api/robots";
 import sitemapHandler from "./api/sitemap";
 
@@ -19,6 +20,7 @@ async function startServer() {
   app.all("/api/musicbrainz", musicbrainzHandler);
   app.all("/api/search", searchHandler);
   app.all("/api/youtube", youtubeHandler);
+  app.all("/api/discover", discoverHandler);
   app.all("/api/robots", robotsHandler);
   app.all("/api/sitemap", sitemapHandler);
 
@@ -44,6 +46,7 @@ async function startServer() {
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
     void warmYouTubeHomeCache();
+    void warmDiscoverCatalogCache();
   });
 }
 

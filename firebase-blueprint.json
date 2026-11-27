@@ -1,0 +1,104 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Compact single-document user taste profile, library backup, and listening period summaries for low-quota optional sync.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Authenticated Firebase user UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hasCompletedOnboarding": {
+          "type": "boolean",
+          "description": "Whether the user completed or skipped initial taste onboarding."
+        },
+        "selectedGenres": {
+          "type": "array",
+          "description": "User selected favorite genre names (max 30)."
+        },
+        "seedArtists": {
+          "type": "array",
+          "description": "Picked seed artists with artwork and genre (max 40)."
+        },
+        "seedSongs": {
+          "type": "array",
+          "description": "Picked seed songs with artist and artwork (max 50)."
+        },
+        "artistWeights": {
+          "type": "object",
+          "description": "Bounded map of top artist affinity scores (max 60 keys)."
+        },
+        "genreWeights": {
+          "type": "object",
+          "description": "Bounded map of top genre affinity scores (max 30 keys)."
+        },
+        "notInterestedIds": {
+          "type": "array",
+          "description": "Hidden YouTube video IDs (max 100)."
+        },
+        "notInterestedChannels": {
+          "type": "array",
+          "description": "Hidden channel names (max 60)."
+        },
+        "favorites": {
+          "type": "array",
+          "description": "User favorite track snapshots (max 150)."
+        },
+        "playlists": {
+          "type": "array",
+          "description": "User playlists with compact track lists (max 30)."
+        },
+        "wrappedPeriods": {
+          "type": "object",
+          "description": "Compact monthly (YYYY-MM) and yearly (YYYY) listening statistics buckets."
+        },
+        "viewedWrappedPeriods": {
+          "type": "array",
+          "description": "List of already viewed Wrapped period identifiers (max 36)."
+        },
+        "clientUpdatedMs": {
+          "type": "number",
+          "description": "Client monotonic epoch milliseconds for conflict-free local-first merge."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned last sync timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "hasCompletedOnboarding",
+        "selectedGenres",
+        "seedArtists",
+        "seedSongs",
+        "artistWeights",
+        "genreWeights",
+        "notInterestedIds",
+        "notInterestedChannels",
+        "favorites",
+        "playlists",
+        "wrappedPeriods",
+        "viewedWrappedPeriods",
+        "clientUpdatedMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only compact profile document storing taste profile, favorites, playlists, and Wrapped summaries without PII."
+    }
+  }
+}

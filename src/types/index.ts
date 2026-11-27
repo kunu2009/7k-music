@@ -153,6 +153,8 @@ export interface YTPlayer {
   setVolume: (volume: number) => void;
   setPlaybackQuality: (suggestedQuality: 'small' | 'medium' | 'large' | 'hd720' | 'hd1080' | 'highres' | 'default') => void;
   getPlaybackQuality: () => string;
+  setPlaybackRate?: (suggestedRate: number) => void;
+  getPlaybackRate?: () => number;
   mute: () => void;
   unMute: () => void;
   isMuted: () => boolean;
@@ -178,3 +180,83 @@ export interface JamendoTrack {
   audiodownload: string;
   license_ccurl: string;
 }
+
+export interface DiscoverArtist {
+  id: string;
+  name: string;
+  genre: string;
+  artwork: string;
+  sampleTrack?: string;
+}
+
+export interface DiscoverSong {
+  id: string;
+  title: string;
+  artist: string;
+  genre: string;
+  artwork: string;
+  previewUrl?: string;
+  durationSec?: number;
+}
+
+export interface TasteProfile {
+  hasCompletedOnboarding: boolean;
+  selectedGenres: string[];
+  seedArtists: DiscoverArtist[];
+  seedSongs: DiscoverSong[];
+  artistWeights: Record<string, number>;
+  genreWeights: Record<string, number>;
+  notInterestedIds: string[];
+  notInterestedChannels: string[];
+  updatedAt: number;
+}
+
+export interface WrappedArtistStat {
+  name: string;
+  seconds: number;
+  plays: number;
+  artwork?: string;
+}
+
+export interface WrappedTrackStat {
+  id: string;
+  title: string;
+  artist: string;
+  seconds: number;
+  plays: number;
+  artwork?: string;
+}
+
+export interface PeriodListeningBucket {
+  periodKey: string;
+  kind: 'month' | 'year';
+  totalSeconds: number;
+  tracksPlayedCount: number;
+  artists: Record<string, WrappedArtistStat>;
+  tracks: Record<string, WrappedTrackStat>;
+  genres: Record<string, number>;
+  hourlyDistribution: number[];
+  activeDays: string[];
+  updatedAt: number;
+}
+
+export interface WrappedReport {
+  periodKey: string;
+  periodLabel: string;
+  kind: 'month' | 'year';
+  totalMinutes: number;
+  tracksPlayed: number;
+  topArtist: WrappedArtistStat | null;
+  topSong: WrappedTrackStat | null;
+  topArtists: WrappedArtistStat[];
+  topSongs: WrappedTrackStat[];
+  topGenres: Array<{ name: string; score: number }>;
+  personaTitle: string;
+  personaSubtitle: string;
+  peakTimeLabel: string;
+  streakDays: number;
+}
+
+export type SleepTimerMode = 'off' | '15' | '30' | '45' | '60' | 'end_of_track';
+export type PlaybackSpeed = 0.75 | 1 | 1.25 | 1.5;
+

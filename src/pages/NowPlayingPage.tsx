@@ -2,15 +2,18 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ChevronDown,
+  Gauge,
   Heart,
+  ListMusic,
+  Moon,
   MoreVertical,
-  Play,
   Pause,
+  Play,
+  Radio,
+  Repeat,
+  Shuffle,
   SkipBack,
   SkipForward,
-  Shuffle,
-  Repeat,
-  ListMusic,
   Volume2,
 } from 'lucide-react';
 import { usePlayer } from '@/context/PlayerContext';
@@ -18,6 +21,18 @@ import { useFavorites } from '@/hooks/useStorage';
 import { triggerHaptic } from '@/utils/feedback';
 import { LyricsSuggestion, lyricsApi } from '@/utils/lyrics';
 import { musicBrainzApi } from '@/utils/musicbrainz';
+import { PlaybackSpeed, SleepTimerMode } from '@/types';
+
+const SPEED_OPTIONS: PlaybackSpeed[] = [0.75, 1, 1.25, 1.5];
+
+const SLEEP_OPTIONS: Array<{ mode: SleepTimerMode; label: string }> = [
+  { mode: 'off', label: 'Off' },
+  { mode: '15', label: '15m' },
+  { mode: '30', label: '30m' },
+  { mode: '45', label: '45m' },
+  { mode: '60', label: '60m' },
+  { mode: 'end_of_track', label: 'End of track' },
+];
 
 export function NowPlayingPage() {
   const navigate = useNavigate();
@@ -35,13 +50,24 @@ export function NowPlayingPage() {
     queue,
     shuffle,
     repeat,
+    playbackRate,
+    sleepTimerMode,
+    sleepRemainingSeconds,
+    radioAutoplay,
     toggleShuffle,
     toggleRepeat,
+    setPlaybackRate,
+    setSleepTimerMode,
+    toggleRadioAutoplay,
+    startRadioFromTrack,
+    openQueue,
   } = usePlayer();
 
   const { isFavorite, addFavorite, removeFavorite } = useFavorites();
   const [isSeeking, setIsSeeking] = useState(false);
   const [previewTime, setPreviewTime] = useState<number | null>(null);
+  const [showSleepMenu, setShowSleepMenu] = useState(false);
+  const [showSpeedMenu, setShowSpeedMenu] = useState(false);
   const [lyrics, setLyrics] = useState<string>('');
   const [lyricsLoading, setLyricsLoading] = useState(false);
   const [lyricsSuggestions, setLyricsSuggestions] = useState<LyricsSuggestion[]>([]);
@@ -103,13 +129,17 @@ export function NowPlayingPage() {
       try {
         const result = await musicBrainzApi.getMetadata(currentVideo.title, currentVideo.channelTitle);
         if (!mounted) return;
-        setMetadata(result ? {
-          releaseTitle: result.releaseTitle,
-          releaseDate: result.releaseDate,
-          country: result.country,
-          genres: result.genres,
-          url: result.url,
-        } : null);
+        setMetadata(
+          result
+            ? {
+                releaseTitle: result.releaseTitle,
+                releaseDate: result.releaseDate,
+                country: result.country,
+                genres: result.genres,
+                url: result.url,
+              }
+            : null
+        );
       } catch {
         if (!mounted) return;
         setMetadata(null);
@@ -192,6 +222,13 @@ export function NowPlayingPage() {
     action();
   };
 
+  const sleepStatusLabel =
+    sleepTimerMode === 'end_of_track'
+      ? 'End of track'
+      : sleepRemainingSeconds !== null
+        ? `${Math.floor(sleepRemainingSeconds / 60)}:${String(sleepRemainingSeconds % 60).padStart(2, '0')}`
+        : 'Sleep';
+
   return (
     <div className="app-page min-w-0 w-full overflow-x-hidden px-3.5 sm:px-6 lg:px-8 pt-4 md:pt-7 text-white">
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 sm:gap-8 min-w-0">
@@ -208,11 +245,13 @@ export function NowPlayingPage() {
             <p className="text-sm font-medium text-blue-100/85 tracking-wide">Now Playing</p>
           </div>
           <button
-            onClick={withHaptic(() => navigate('/my-music'))}
-            aria-label="Library"
-            className="min-h-[44px] min-w-[44px] rounded-xl glass-surface inline-flex items-center justify-center text-blue-100 hover:text-white transition-colors"
+            onClick={withHaptic(() => void startRadioFromTrack(currentVideo))}
+            aria-label="Start track radio"
+            title="Start Radio from this track"
+            className="min-h-[44px] px-3 rounded-xl glass-surface inline-flex items-center gap-1.5 text-xs font-medium text-blue-100 hover:text-white transition-colors"
           >
-            <MoreVertical className="w-5 h-5" />
+            <Radio className="w-4 h-4 text-cyan-300" />
+            <span className="hidden sm:inline">Start Radio</span>
           </button>
         </div>
 
@@ -233,8 +272,12 @@ export function NowPlayingPage() {
             {/* Song Info */}
             <div className="space-y-4 min-w-0">
               <div className="min-w-0">
-                <h1 className="text-xl sm:text-3xl font-bold mb-1.5 line-clamp-2 leading-tight">{currentVideo.title}</h1>
-                <p className="text-blue-100/75 truncate text-sm sm:text-base">{currentVideo.channelTitle}</p>
+                <h1 className="text-xl sm:text-3xl font-bold mb-1.5 line-clamp-2 leading-tight">
+                  {currentVideo.title}
+                </h1>
+                <p className="text-blue-100/75 truncate text-sm sm:text-base">
+                  {currentVideo.channelTitle}
+                </p>
                 {(playerStatus === 'loading' || playerStatus === 'buffering' || playerStatus === 'error') && (
                   <p className="text-xs text-blue-100/70 mt-2">
                     {playerStatus === 'error'
@@ -310,6 +353,17 @@ export function NowPlayingPage() {
                     <span className="absolute top-2 right-2 w-2 h-2 bg-blue-200 rounded-full" />
                   )}
                 </button>
+
+                <button
+                  onClick={withHaptic(toggleRadioAutoplay)}
+                  aria-label="Toggle infinite radio autoplay"
+                  title="Infinite Radio Autoplay"
+                  className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl transition ${
+                    radioAutoplay ? 'text-cyan-300 bg-cyan-400/15' : 'text-blue-100/60 hover:text-white'
+                  }`}
+                >
+                  <Radio className="w-5 h-5" />
+                </button>
               </div>
 
               {/* Main Controls */}
@@ -343,20 +397,114 @@ export function NowPlayingPage() {
                 </button>
               </div>
 
-              {/* Bottom Controls */}
-              <div className="flex items-center justify-between">
-                <span className="p-2 text-blue-100/60 inline-flex items-center gap-1.5 text-xs">
-                  <Volume2 className="w-4 h-4" />
-                  <span className="hidden sm:inline">Stream Ready</span>
-                </span>
+              {/* Bottom Pro Controls: Speed, Sleep Timer, Live Queue Drawer */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowSpeedMenu((v) => !v);
+                        setShowSleepMenu(false);
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl glass-surface text-xs font-medium transition-colors ${
+                        playbackRate !== 1 ? 'text-cyan-200 border-cyan-300/35' : 'text-blue-100/85 hover:text-white'
+                      }`}
+                    >
+                      <Gauge className="w-3.5 h-3.5" />
+                      <span className="tabular-nums">{playbackRate}x</span>
+                    </button>
 
-                <button
-                  onClick={withHaptic(() => navigate('/my-music'))}
-                  className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] rounded-xl glass-surface text-xs font-medium text-blue-100 hover:text-white transition-colors"
-                >
-                  <ListMusic className="w-4 h-4" />
-                  <span className="tabular-nums">{queue.length} in queue</span>
-                </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowSleepMenu((v) => !v);
+                        setShowSpeedMenu(false);
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl glass-surface text-xs font-medium transition-colors ${
+                        sleepTimerMode !== 'off'
+                          ? 'text-indigo-200 border-indigo-300/40'
+                          : 'text-blue-100/85 hover:text-white'
+                      }`}
+                    >
+                      <Moon className="w-3.5 h-3.5" />
+                      <span className="tabular-nums">{sleepStatusLabel}</span>
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-blue-100/55 mr-1">
+                      <Volume2 className="w-3.5 h-3.5" />
+                      <span>{radioAutoplay ? 'Radio On' : 'Stream Ready'}</span>
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={withHaptic(openQueue)}
+                      className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] rounded-xl glass-surface text-xs font-medium text-blue-100 hover:text-white transition-colors"
+                    >
+                      <ListMusic className="w-4 h-4" />
+                      <span className="tabular-nums">{queue.length} in queue</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={withHaptic(() => navigate('/my-music'))}
+                      aria-label="Open library"
+                      className="min-h-[40px] min-w-[40px] rounded-xl glass-surface inline-flex items-center justify-center text-blue-100/80 hover:text-white transition-colors"
+                    >
+                      <MoreVertical className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Expandable Speed Picker */}
+                {showSpeedMenu && (
+                  <div className="glass-surface rounded-2xl p-3 flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-blue-100/65 mr-1">Playback Speed</span>
+                    {SPEED_OPTIONS.map((rate) => (
+                      <button
+                        key={rate}
+                        type="button"
+                        onClick={() => {
+                          setPlaybackRate(rate);
+                          setShowSpeedMenu(false);
+                        }}
+                        className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold tabular-nums transition-colors ${
+                          playbackRate === rate
+                            ? 'bg-blue-100 text-slate-950'
+                            : 'bg-white/8 text-blue-100 hover:bg-white/15'
+                        }`}
+                      >
+                        {rate}x
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* Expandable Sleep Timer Picker */}
+                {showSleepMenu && (
+                  <div className="glass-surface rounded-2xl p-3 flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-blue-100/65 mr-1">Sleep Timer</span>
+                    {SLEEP_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.mode}
+                        type="button"
+                        onClick={() => {
+                          setSleepTimerMode(opt.mode);
+                          setShowSleepMenu(false);
+                        }}
+                        className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold transition-colors ${
+                          sleepTimerMode === opt.mode
+                            ? 'bg-indigo-200 text-slate-950'
+                            : 'bg-white/8 text-blue-100 hover:bg-white/15'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </main>

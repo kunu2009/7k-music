@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { YouTubeVideo } from '@/types';
 import { youtubeApi } from '@/utils/youtube';
+import { getOptimizedThumbnail } from '@/utils/personalization';
 import { Heart, Play, ListPlus, EyeOff, Music2 } from 'lucide-react';
 
 interface VideoCardProps {
@@ -21,6 +22,7 @@ export const VideoCard: React.FC<VideoCardProps> = ({
   onNotInterested,
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
+  const thumbUrl = getOptimizedThumbnail(video, 'card');
 
   const viewText =
     video.viewCount && video.viewCount !== '0'
@@ -34,9 +36,9 @@ export const VideoCard: React.FC<VideoCardProps> = ({
     >
       {/* Thumbnail */}
       <div className="relative aspect-video overflow-hidden bg-slate-900/70">
-        {!imgFailed && (video.thumbnails.medium || video.thumbnails.high || video.thumbnails.default) ? (
+        {!imgFailed && thumbUrl ? (
           <img
-            src={video.thumbnails.medium || video.thumbnails.high || video.thumbnails.default}
+            src={thumbUrl}
             alt={video.title}
             loading="lazy"
             decoding="async"

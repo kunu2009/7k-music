@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { storage } from '@/utils/storage';
 import { YouTubeVideo, Playlist } from '@/types';
 import { emitAppNotice } from '@/utils/appNotice';
+import { emitSyncDirty, recordTrackSignal } from '@/utils/personalization';
 
 function sortPlaylists(playlists: Playlist[]) {
   return [...playlists].sort((a, b) => {
@@ -31,11 +32,18 @@ export function useFavorites() {
 
   useEffect(() => {
     loadFavorites();
+    const onSynced = () => {
+      void loadFavorites();
+    };
+    window.addEventListener('7k-library-synced', onSynced);
+    return () => window.removeEventListener('7k-library-synced', onSynced);
   }, [loadFavorites]);
 
   const addFavorite = useCallback(async (video: YouTubeVideo) => {
     try {
       await storage.addToFavorites(video);
+      recordTrackSignal(video, 'favorite');
+      emitSyncDirty();
       await loadFavorites();
     } catch (error) {
       console.error('Error adding favorite:', error);
@@ -45,6 +53,7 @@ export function useFavorites() {
   const removeFavorite = useCallback(async (videoId: string) => {
     try {
       await storage.removeFromFavorites(videoId);
+      emitSyncDirty();
       await loadFavorites();
     } catch (error) {
       console.error('Error removing favorite:', error);
@@ -90,6 +99,11 @@ export function usePlaylists() {
 
   useEffect(() => {
     loadPlaylists();
+    const onSynced = () => {
+      void loadPlaylists();
+    };
+    window.addEventListener('7k-library-synced', onSynced);
+    return () => window.removeEventListener('7k-library-synced', onSynced);
   }, [loadPlaylists]);
 
   useEffect(() => {
@@ -166,6 +180,7 @@ export function usePlaylists() {
     try {
       const playlist = await storage.createPlaylist(name);
       setPlaylists((prev) => sortPlaylists([...prev, playlist]));
+      emitSyncDirty();
       return playlist;
     } catch (error) {
       console.error('Error creating playlist:', error);
@@ -178,6 +193,7 @@ export function usePlaylists() {
     try {
       setPlaylists((prev) => prev.filter((playlist) => playlist.id !== id));
       await storage.deletePlaylist(id);
+      emitSyncDirty();
     } catch (error) {
       console.error('Error deleting playlist:', error);
       notifyPlaylistPersistError('delete playlist');
@@ -248,6 +264,8 @@ export function usePlaylists() {
       }
 
       await storage.addToPlaylist(playlistId, video);
+      recordTrackSignal(video, 'playlist');
+      emitSyncDirty();
     } catch (error) {
       console.error('Error adding to playlist:', error);
       notifyPlaylistPersistError('add song to playlist');

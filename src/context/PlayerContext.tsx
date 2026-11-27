@@ -1,9 +1,18 @@
-import React, { useState, createContext, useContext, useRef, useEffect } from 'react';
-import { PlayerStatus, YouTubeVideo } from '@/types';
+import React, { useState, createContext, useContext, useRef, useEffect, useCallback } from 'react';
+import { PlaybackSpeed, PlayerStatus, SleepTimerMode, YouTubeVideo } from '@/types';
 import { useYouTubePlayer } from '@/hooks/useYouTubePlayer';
 import { storage } from '@/utils/storage';
+import { youtubeApi } from '@/utils/youtube';
+import {
+  extractPrimaryArtistName,
+  getTasteProfile,
+  isTrackHidden,
+  recordTrackSignal,
+} from '@/utils/personalization';
+import { recordListeningProgress } from '@/utils/wrappedStats';
 
 const PLAYER_PERSISTENCE_KEY = 'player-state-v1';
+const RADIO_PREF_KEY = 'player.radioAutoplay';
 
 interface PersistedPlayerState {
   currentVideo: YouTubeVideo | null;
@@ -29,7 +38,18 @@ interface PlayerContextType {
   duration: number;
   shuffle: boolean;
   repeat: 'off' | 'one' | 'all';
+  playbackRate: PlaybackSpeed;
+  sleepTimerMode: SleepTimerMode;
+  sleepRemainingSeconds: number | null;
+  radioAutoplay: boolean;
+  radioLoading: boolean;
+  isQueueOpen: boolean;
   playVideo: (video: YouTubeVideo, queue?: YouTubeVideo[]) => void;
+  playFromQueue: (index: number) => void;
+  removeFromQueue: (index: number) => void;
+  moveQueueItem: (fromIndex: number, toIndex: number) => void;
+  clearUpcomingQueue: () => void;
+  startRadioFromTrack: (video: YouTubeVideo) => Promise<void>;
   playPause: () => void;
   next: () => void;
   previous: () => void;
@@ -38,9 +58,15 @@ interface PlayerContextType {
   isMuted: boolean;
   toggleShuffle: () => void;
   toggleRepeat: () => void;
+  setPlaybackRate: (rate: PlaybackSpeed) => void;
+  setSleepTimerMode: (mode: SleepTimerMode) => void;
+  toggleRadioAutoplay: () => void;
   addToQueue: (video: YouTubeVideo) => void;
   addToQueueNext: (video: YouTubeVideo) => void;
   initPlayer: (elementId: string) => void;
+  openQueue: () => void;
+  closeQueue: () => void;
+  toggleQueue: () => void;
 }
 
 const PlayerContext = createContext<PlayerContextType | undefined>(undefined);
@@ -63,9 +89,60 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [repeat, setRepeat] = useState<'off' | 'one' | 'all'>('off');
   const [shuffledQueue, setShuffledQueue] = useState<YouTubeVideo[]>([]);
   const [playerNotice, setPlayerNotice] = useState<string | null>(null);
+  const [sleepTimerMode, setSleepTimerModeState] = useState<SleepTimerMode>('off');
+  const [sleepRemainingSeconds, setSleepRemainingSeconds] = useState<number | null>(null);
+  const [radioAutoplay, setRadioAutoplay] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(RADIO_PREF_KEY);
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const [radioLoading, setRadioLoading] = useState(false);
+  const [isQueueOpen, setIsQueueOpen] = useState(false);
+
   const pendingVideoRef = useRef<YouTubeVideo | null>(null);
   const pendingSeekTimeRef = useRef<number>(0);
   const hasRestoredStateRef = useRef(false);
+  const trackStartTsRef = useRef<number>(0);
+  const unrecordedSecondsRef = useRef<number>(0);
+  const activeVideoRef = useRef<YouTubeVideo | null>(null);
+  const radioRequestLockRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    activeVideoRef.current = currentVideo;
+  }, [currentVideo]);
+
+  const flushListeningAccumulator = useCallback((videoOverride?: YouTubeVideo | null) => {
+    const target = videoOverride || activeVideoRef.current;
+    if (!target || unrecordedSecondsRef.current <= 0) return;
+    recordListeningProgress(target, unrecordedSecondsRef.current);
+    unrecordedSecondsRef.current = 0;
+  }, []);
+
+  const commitTransitionSignals = useCallback(
+    (outgoing: YouTubeVideo | null, trackDuration: number, completedNaturally: boolean) => {
+      if (!outgoing) return;
+      flushListeningAccumulator(outgoing);
+      const listenedSec = trackStartTsRef.current
+        ? (Date.now() - trackStartTsRef.current) / 1000
+        : 0;
+
+      if (completedNaturally || listenedSec >= 90 || (trackDuration > 0 && listenedSec >= trackDuration * 0.6)) {
+        recordTrackSignal(outgoing, 'complete');
+      } else if (listenedSec > 2 && listenedSec < 18 && trackDuration > 45) {
+        recordTrackSignal(outgoing, 'skip');
+      }
+    },
+    [flushListeningAccumulator]
+  );
+
+  const nextActionRef = useRef<() => void>(() => {});
+  const sleepModeRef = useRef<SleepTimerMode>('off');
+  useEffect(() => {
+    sleepModeRef.current = sleepTimerMode;
+  }, [sleepTimerMode]);
 
   const {
     isPlaying,
@@ -75,28 +152,39 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     duration,
     apiReady,
     isReady,
+    playbackRate,
     ensureApiLoaded,
     initializePlayer,
     play,
     pause,
     loadVideo,
     seekTo: playerSeekTo,
+    setPlaybackRate,
     toggleMute: playerToggleMute,
   } = useYouTubePlayer({
     onVideoEnd: () => {
-      // Handle repeat one
-      if (repeat === 'one' && currentVideo) {
-        loadVideo(currentVideo, true);
+      commitTransitionSignals(activeVideoRef.current, duration, true);
+
+      if (sleepModeRef.current === 'end_of_track') {
+        setSleepTimerModeState('off');
+        setSleepRemainingSeconds(null);
+        setPlayerNotice('Sleep timer ended playback.');
         return;
       }
-      
-      // Auto-play next video
-      next();
+
+      if (repeat === 'one' && activeVideoRef.current) {
+        trackStartTsRef.current = Date.now();
+        recordListeningProgress(activeVideoRef.current, 0, { isTrackStart: true });
+        loadVideo(activeVideoRef.current, true);
+        return;
+      }
+
+      nextActionRef.current();
     },
     onError: (receivedErrorCode) => {
-      if (queue.length > 1) {
+      if (queue.length > 1 || radioAutoplay) {
         setPlayerNotice(`Track unavailable (${receivedErrorCode}). Skipping to next.`);
-        next();
+        nextActionRef.current();
         return;
       }
 
@@ -104,38 +192,87 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     },
   });
 
+  // Silent listening ledger accumulator (1 tick per playing second, flushed every 25s without re-renders)
   useEffect(() => {
-    if (!playerNotice) {
+    if (!isPlaying || !currentVideo) return;
+
+    const timer = window.setInterval(() => {
+      unrecordedSecondsRef.current += 1;
+      if (unrecordedSecondsRef.current >= 25) {
+        flushListeningAccumulator(currentVideo);
+      }
+    }, 1000);
+
+    return () => {
+      window.clearInterval(timer);
+      flushListeningAccumulator(currentVideo);
+    };
+  }, [isPlaying, currentVideo, flushListeningAccumulator]);
+
+  useEffect(() => {
+    const onBeforeUnload = () => flushListeningAccumulator();
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [flushListeningAccumulator]);
+
+  // Sleep timer countdown loop (runs only while countdown active)
+  useEffect(() => {
+    if (sleepRemainingSeconds === null) return;
+    if (sleepRemainingSeconds <= 0) {
+      pause();
+      setSleepTimerModeState('off');
+      setSleepRemainingSeconds(null);
+      setPlayerNotice('Sleep timer paused playback.');
       return;
     }
 
+    const interval = window.setInterval(() => {
+      setSleepRemainingSeconds((prev) => (prev !== null ? prev - 1 : null));
+    }, 1000);
+
+    return () => window.clearInterval(interval);
+  }, [sleepRemainingSeconds, pause]);
+
+  const setSleepTimerMode = useCallback((mode: SleepTimerMode) => {
+    setSleepTimerModeState(mode);
+    if (mode === 'off' || mode === 'end_of_track') {
+      setSleepRemainingSeconds(null);
+    } else {
+      const minutes = parseInt(mode, 10);
+      setSleepRemainingSeconds(minutes * 60);
+    }
+    if (mode === 'off') {
+      setPlayerNotice('Sleep timer turned off.');
+    } else if (mode === 'end_of_track') {
+      setPlayerNotice('Playback will pause after this track.');
+    } else {
+      setPlayerNotice(`Sleep timer set for ${mode} minutes.`);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!playerNotice) return;
     const timeout = window.setTimeout(() => {
       setPlayerNotice(null);
     }, 3500);
-
     return () => window.clearTimeout(timeout);
   }, [playerNotice]);
 
   useEffect(() => {
-    if (status === 'playing' && playerNotice) {
+    if (status === 'playing' && playerNotice && !playerNotice.toLowerCase().includes('sleep')) {
       setPlayerNotice(null);
     }
   }, [status, playerNotice]);
 
   useEffect(() => {
-    if (!apiReady || !isReady || !pendingVideoRef.current) {
-      return;
-    }
-
+    if (!apiReady || !isReady || !pendingVideoRef.current) return;
     const videoToPlay = pendingVideoRef.current;
     pendingVideoRef.current = null;
     loadVideo(videoToPlay, true);
   }, [apiReady, isReady, loadVideo]);
 
   useEffect(() => {
-    if (hasRestoredStateRef.current) {
-      return;
-    }
+    if (hasRestoredStateRef.current) return;
 
     try {
       const raw = localStorage.getItem(PLAYER_PERSISTENCE_KEY);
@@ -163,14 +300,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [ensureApiLoaded]);
 
   useEffect(() => {
-    if (!apiReady || !isReady || !currentVideo) {
-      return;
-    }
-
+    if (!apiReady || !isReady || !currentVideo) return;
     const seekTime = pendingSeekTimeRef.current;
-    if (seekTime <= 0) {
-      return;
-    }
+    if (seekTime <= 0) return;
 
     loadVideo(currentVideo, false);
     const timer = window.setTimeout(() => {
@@ -182,9 +314,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [apiReady, isReady, currentVideo, loadVideo, playerSeekTo]);
 
   useEffect(() => {
-    if (!hasRestoredStateRef.current) {
-      return;
-    }
+    if (!hasRestoredStateRef.current) return;
 
     const persisted: PersistedPlayerState = {
       currentVideo,
@@ -198,17 +328,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     try {
       localStorage.setItem(PLAYER_PERSISTENCE_KEY, JSON.stringify(persisted));
-    } catch (error) {
-      console.error('Failed to persist player state:', error);
+    } catch {
+      // ignore quota errors
     }
   }, [currentVideo, queue, currentIndex, currentTime, repeat, shuffle, isMuted]);
 
   useEffect(() => {
     const handleReconnect = () => {
-      if (!currentVideo || !apiReady || !isReady) {
-        return;
-      }
-
+      if (!currentVideo || !apiReady || !isReady) return;
       if (status === 'error' || status === 'buffering' || status === 'paused') {
         loadVideo(currentVideo, true);
       }
@@ -218,144 +345,333 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => window.removeEventListener('online', handleReconnect);
   }, [currentVideo, apiReady, isReady, status, loadVideo]);
 
-  const initPlayer = (elementId: string) => {
-    initializePlayer(elementId);
-  };
+  const initPlayer = useCallback(
+    (elementId: string) => {
+      initializePlayer(elementId);
+    },
+    [initializePlayer]
+  );
 
-  const playVideo = (video: YouTubeVideo, newQueue?: YouTubeVideo[]) => {
-    ensureApiLoaded();
-    setCurrentVideo(video);
-    
-    if (newQueue) {
-      setQueue(newQueue);
-      const index = newQueue.findIndex(v => v.id === video.id);
-      setCurrentIndex(index >= 0 ? index : 0);
-      
-      // Create shuffled queue if shuffle is enabled
-      if (shuffle) {
-        const shuffled = [...newQueue].sort(() => Math.random() - 0.5);
-        setShuffledQueue(shuffled);
+  const activateTrack = useCallback(
+    (video: YouTubeVideo, skippedFromPrevious = false) => {
+      if (skippedFromPrevious && activeVideoRef.current && activeVideoRef.current.id !== video.id) {
+        commitTransitionSignals(activeVideoRef.current, duration, false);
+      } else {
+        flushListeningAccumulator();
       }
-    }
-    
-    // Wait for both API and Player to be ready
-    if (!apiReady || !isReady) {
-      pendingVideoRef.current = video;
-    } else {
-      loadVideo(video, true);
-    }
-    
-    // Add to recently played
-    storage.addToRecentlyPlayed(video).catch(console.error);
-  };
 
-  const playPause = () => {
-    ensureApiLoaded();
-    if (!apiReady) {
+      ensureApiLoaded();
+      trackStartTsRef.current = Date.now();
+      unrecordedSecondsRef.current = 0;
+      setCurrentVideo(video);
+
+      if (!apiReady || !isReady) {
+        pendingVideoRef.current = video;
+      } else {
+        loadVideo(video, true);
+      }
+
+      recordTrackSignal(video, 'play');
+      recordListeningProgress(video, 0, { isTrackStart: true });
+      storage.addToRecentlyPlayed(video).catch(console.error);
+    },
+    [apiReady, isReady, duration, ensureApiLoaded, loadVideo, commitTransitionSignals, flushListeningAccumulator]
+  );
+
+  const playVideo = useCallback(
+    (video: YouTubeVideo, newQueue?: YouTubeVideo[]) => {
+      if (newQueue) {
+        setQueue(newQueue);
+        const index = newQueue.findIndex((v) => v.id === video.id);
+        setCurrentIndex(index >= 0 ? index : 0);
+
+        if (shuffle) {
+          const rest = newQueue.filter((v) => v.id !== video.id).sort(() => Math.random() - 0.5);
+          setShuffledQueue([video, ...rest]);
+        }
+      } else if (queue.length === 0) {
+        setQueue([video]);
+        setCurrentIndex(0);
+      }
+
+      activateTrack(video, true);
+    },
+    [activateTrack, queue.length, shuffle]
+  );
+
+  const fetchRadioExtensions = useCallback(
+    async (seedVideo: YouTubeVideo, existingQueue: YouTubeVideo[]): Promise<YouTubeVideo[]> => {
+      if (radioRequestLockRef.current) return [];
+      radioRequestLockRef.current = true;
+      setRadioLoading(true);
+      try {
+        const profile = getTasteProfile();
+        const existingIds = new Set(existingQueue.map((item) => item.id));
+        existingIds.add(seedVideo.id);
+
+        let candidates = await youtubeApi.getRelatedVideos(seedVideo.id, 10).catch(() => []);
+        if (candidates.length < 4) {
+          const artist = extractPrimaryArtistName(seedVideo.channelTitle);
+          const fallback = await youtubeApi
+            .searchMusicVideos(`${artist} mix official audio`, 8)
+            .catch(() => []);
+          candidates = [...candidates, ...fallback];
+        }
+
+        return candidates
+          .filter((item) => !existingIds.has(item.id) && !isTrackHidden(item, profile))
+          .slice(0, 8);
+      } finally {
+        radioRequestLockRef.current = false;
+        setRadioLoading(false);
+      }
+    },
+    []
+  );
+
+  const startRadioFromTrack = useCallback(
+    async (video: YouTubeVideo) => {
+      const additions = await fetchRadioExtensions(video, [video]);
+      const nextQueue = [video, ...additions];
+      setQueue(nextQueue);
+      setCurrentIndex(0);
+      if (shuffle) {
+        setShuffledQueue([video, ...additions.sort(() => Math.random() - 0.5)]);
+      }
+      activateTrack(video, true);
+      if (additions.length > 0) {
+        setPlayerNotice(`Radio started with ${additions.length} similar tracks.`);
+      }
+    },
+    [activateTrack, fetchRadioExtensions, shuffle]
+  );
+
+  const next = useCallback(() => {
+    const activeQueue = shuffle && shuffledQueue.length > 0 ? shuffledQueue : queue;
+    if (activeQueue.length === 0) return;
+
+    const atEnd = currentIndex + 1 >= activeQueue.length;
+    if (!atEnd) {
+      const nextIdx = currentIndex + 1;
+      setCurrentIndex(nextIdx);
+      activateTrack(activeQueue[nextIdx], true);
       return;
     }
 
+    if (repeat === 'all') {
+      setCurrentIndex(0);
+      activateTrack(activeQueue[0], true);
+      return;
+    }
+
+    if (radioAutoplay && currentVideo) {
+      void (async () => {
+        const additions = await fetchRadioExtensions(currentVideo, queue);
+        if (additions.length > 0) {
+          const updated = [...queue, ...additions];
+          setQueue(updated);
+          if (shuffle) {
+            setShuffledQueue((prev) => [...prev, ...additions]);
+          }
+          const nextIdx = queue.length;
+          setCurrentIndex(nextIdx);
+          activateTrack(additions[0], false);
+          setPlayerNotice(`Radio queued ${additions.length} similar tracks`);
+        }
+      })();
+    }
+  }, [
+    shuffle,
+    shuffledQueue,
+    queue,
+    currentIndex,
+    repeat,
+    radioAutoplay,
+    currentVideo,
+    activateTrack,
+    fetchRadioExtensions,
+  ]);
+
+  useEffect(() => {
+    nextActionRef.current = next;
+  }, [next]);
+
+  const previous = useCallback(() => {
+    if (currentTime > 4) {
+      playerSeekTo(0);
+      return;
+    }
+    const activeQueue = shuffle && shuffledQueue.length > 0 ? shuffledQueue : queue;
+    if (activeQueue.length === 0) return;
+
+    const prevIndex = currentIndex === 0 ? activeQueue.length - 1 : currentIndex - 1;
+    setCurrentIndex(prevIndex);
+    activateTrack(activeQueue[prevIndex], true);
+  }, [currentTime, playerSeekTo, shuffle, shuffledQueue, queue, currentIndex, activateTrack]);
+
+  const playFromQueue = useCallback(
+    (index: number) => {
+      const activeQueue = shuffle && shuffledQueue.length > 0 ? shuffledQueue : queue;
+      if (index < 0 || index >= activeQueue.length) return;
+      setCurrentIndex(index);
+      activateTrack(activeQueue[index], true);
+    },
+    [shuffle, shuffledQueue, queue, activateTrack]
+  );
+
+  const removeFromQueue = useCallback(
+    (index: number) => {
+      setQueue((prev) => {
+        if (index < 0 || index >= prev.length) return prev;
+        const nextQueue = prev.filter((_, idx) => idx !== index);
+        if (index < currentIndex) {
+          setCurrentIndex((ci) => Math.max(0, ci - 1));
+        } else if (index === currentIndex && nextQueue.length > 0) {
+          const clamped = Math.min(index, nextQueue.length - 1);
+          setCurrentIndex(clamped);
+          activateTrack(nextQueue[clamped], false);
+        }
+        return nextQueue;
+      });
+    },
+    [currentIndex, activateTrack]
+  );
+
+  const moveQueueItem = useCallback(
+    (fromIndex: number, toIndex: number) => {
+      setQueue((prev) => {
+        if (
+          fromIndex < 0 ||
+          toIndex < 0 ||
+          fromIndex >= prev.length ||
+          toIndex >= prev.length ||
+          fromIndex === toIndex
+        ) {
+          return prev;
+        }
+        const nextQueue = [...prev];
+        const [moved] = nextQueue.splice(fromIndex, 1);
+        nextQueue.splice(toIndex, 0, moved);
+
+        if (currentVideo) {
+          const updatedCurrentIndex = nextQueue.findIndex((item) => item.id === currentVideo.id);
+          if (updatedCurrentIndex >= 0) {
+            setCurrentIndex(updatedCurrentIndex);
+          }
+        }
+        return nextQueue;
+      });
+    },
+    [currentVideo]
+  );
+
+  const clearUpcomingQueue = useCallback(() => {
+    if (!currentVideo) {
+      setQueue([]);
+      setCurrentIndex(0);
+      return;
+    }
+    setQueue([currentVideo]);
+    setShuffledQueue([currentVideo]);
+    setCurrentIndex(0);
+    setPlayerNotice('Cleared upcoming tracks.');
+  }, [currentVideo]);
+
+  const playPause = useCallback(() => {
+    ensureApiLoaded();
+    if (!apiReady) return;
     if (isPlaying) {
       pause();
     } else {
       play();
     }
-  };
+  }, [ensureApiLoaded, apiReady, isPlaying, pause, play]);
 
-  const next = () => {
-    if (queue.length === 0) return;
-    
-    const activeQueue = shuffle ? shuffledQueue : queue;
-    if (activeQueue.length === 0) return;
-    
-    // Handle repeat all - loop back to start
-    const nextIndex = (currentIndex + 1) >= activeQueue.length 
-      ? (repeat === 'all' ? 0 : currentIndex)
-      : (currentIndex + 1);
-    
-    // If we're at the end and not repeating all, don't play
-    if (nextIndex === currentIndex && repeat !== 'all') return;
-    
-    setCurrentIndex(nextIndex);
-    const nextVideo = activeQueue[nextIndex];
-    setCurrentVideo(nextVideo);
-    loadVideo(nextVideo, true);
-    storage.addToRecentlyPlayed(nextVideo).catch(console.error);
-  };
+  const seekTo = useCallback(
+    (time: number) => {
+      playerSeekTo(time);
+    },
+    [playerSeekTo]
+  );
 
-  const previous = () => {
-    if (queue.length === 0) return;
-    
-    const activeQueue = shuffle ? shuffledQueue : queue;
-    if (activeQueue.length === 0) return;
-    
-    const prevIndex = currentIndex === 0 ? activeQueue.length - 1 : currentIndex - 1;
-    setCurrentIndex(prevIndex);
-    const prevVideo = activeQueue[prevIndex];
-    setCurrentVideo(prevVideo);
-    loadVideo(prevVideo, true);
-    storage.addToRecentlyPlayed(prevVideo).catch(console.error);
-  };
-
-  const seekTo = (time: number) => {
-    playerSeekTo(time);
-  };
-
-  const toggleMute = () => {
+  const toggleMute = useCallback(() => {
     playerToggleMute();
-    setIsMuted(!isMuted);
-  };
+    setIsMuted((prev) => !prev);
+  }, [playerToggleMute]);
 
-  const addToQueue = (video: YouTubeVideo) => {
-    setQueue(prev => [...prev, video]);
-  };
+  const addToQueue = useCallback((video: YouTubeVideo) => {
+    setQueue((prev) => (prev.some((v) => v.id === video.id) ? prev : [...prev, video]));
+    setPlayerNotice(`Added "${video.title.slice(0, 28)}" to queue.`);
+  }, []);
 
-  const addToQueueNext = (video: YouTubeVideo) => {
-    setQueue((prev) => {
-      const withoutVideo = prev.filter((item) => item.id !== video.id);
+  const addToQueueNext = useCallback(
+    (video: YouTubeVideo) => {
+      setQueue((prev) => {
+        const withoutVideo = prev.filter((item) => item.id !== video.id);
 
-      if (withoutVideo.length === 0) {
-        if (currentVideo) {
+        if (withoutVideo.length === 0) {
+          if (currentVideo) {
+            setCurrentIndex(0);
+            return [currentVideo, video];
+          }
           setCurrentIndex(0);
-          return [currentVideo, video];
+          return [video];
         }
+
+        const hasCurrentInQueue = currentVideo
+          ? withoutVideo.findIndex((item) => item.id === currentVideo.id)
+          : -1;
+        const insertAt =
+          hasCurrentInQueue >= 0 ? hasCurrentInQueue + 1 : Math.min(currentIndex + 1, withoutVideo.length);
+
+        const nextQueue = [...withoutVideo];
+        nextQueue.splice(insertAt, 0, video);
+        return nextQueue;
+      });
+      setPlayerNotice(`Playing "${video.title.slice(0, 28)}" next.`);
+    },
+    [currentVideo, currentIndex]
+  );
+
+  const toggleShuffle = useCallback(() => {
+    setShuffle((prev) => {
+      const nextVal = !prev;
+      if (nextVal && queue.length > 0) {
+        const rest = queue.filter((v) => v.id !== currentVideo?.id).sort(() => Math.random() - 0.5);
+        setShuffledQueue(currentVideo ? [currentVideo, ...rest] : rest);
         setCurrentIndex(0);
-        return [video];
+      } else if (!nextVal && currentVideo) {
+        const idx = queue.findIndex((v) => v.id === currentVideo.id);
+        setCurrentIndex(idx >= 0 ? idx : 0);
       }
-
-      const hasCurrentInQueue = currentVideo
-        ? withoutVideo.findIndex((item) => item.id === currentVideo.id)
-        : -1;
-      const insertAt = hasCurrentInQueue >= 0 ? hasCurrentInQueue + 1 : Math.min(currentIndex + 1, withoutVideo.length);
-
-      const nextQueue = [...withoutVideo];
-      nextQueue.splice(insertAt, 0, video);
-      return nextQueue;
+      return nextVal;
     });
-  };
+  }, [queue, currentVideo]);
 
-  const toggleShuffle = () => {
-    const newShuffle = !shuffle;
-    setShuffle(newShuffle);
-    
-    if (newShuffle && queue.length > 0) {
-      // Create shuffled version of current queue
-      const shuffled = [...queue].sort(() => Math.random() - 0.5);
-      setShuffledQueue(shuffled);
-    }
-  };
-
-  const toggleRepeat = () => {
-    setRepeat(prev => {
+  const toggleRepeat = useCallback(() => {
+    setRepeat((prev) => {
       if (prev === 'off') return 'all';
       if (prev === 'all') return 'one';
       return 'off';
     });
-  };
+  }, []);
+
+  const toggleRadioAutoplay = useCallback(() => {
+    setRadioAutoplay((prev) => {
+      const nextVal = !prev;
+      try {
+        localStorage.setItem(RADIO_PREF_KEY, nextVal ? 'true' : 'false');
+      } catch {
+        // ignore
+      }
+      setPlayerNotice(nextVal ? 'Radio Autoplay enabled.' : 'Radio Autoplay paused.');
+      return nextVal;
+    });
+  }, []);
 
   const value: PlayerContextType = {
     currentVideo,
-    queue,
+    queue: shuffle && shuffledQueue.length > 0 ? shuffledQueue : queue,
     currentIndex,
     apiReady,
     isReady,
@@ -367,7 +683,18 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     duration,
     shuffle,
     repeat,
+    playbackRate,
+    sleepTimerMode,
+    sleepRemainingSeconds,
+    radioAutoplay,
+    radioLoading,
+    isQueueOpen,
     playVideo,
+    playFromQueue,
+    removeFromQueue,
+    moveQueueItem,
+    clearUpcomingQueue,
+    startRadioFromTrack,
     playPause,
     next,
     previous,
@@ -376,14 +703,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     isMuted,
     toggleShuffle,
     toggleRepeat,
+    setPlaybackRate,
+    setSleepTimerMode,
+    toggleRadioAutoplay,
     addToQueue,
     addToQueueNext,
     initPlayer,
+    openQueue: () => setIsQueueOpen(true),
+    closeQueue: () => setIsQueueOpen(false),
+    toggleQueue: () => setIsQueueOpen((prev) => !prev),
   };
 
-  return (
-    <PlayerContext.Provider value={value}>
-      {children}
-    </PlayerContext.Provider>
-  );
+  return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
 };

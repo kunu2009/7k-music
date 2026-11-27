@@ -3,16 +3,25 @@ import { Link } from 'react-router-dom';
 import {
   ChevronDown,
   ChevronRight,
+  Cloud,
   Gauge,
   LayoutPanelLeft,
+  LogIn,
+  LogOut,
   PanelBottom,
+  RefreshCw,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Wifi,
 } from 'lucide-react';
 import { useLayout, NavMode } from '@/context/LayoutContext';
+import { useAuthSync } from '@/context/AuthSyncContext';
 import { PWAInstallButton } from '@/components/PWAInstallButton';
 import { usePWAInstall } from '@/hooks/usePWAInstall';
+import { WrappedModal } from '@/components/WrappedModal';
+import { WrappedReport } from '@/types';
+import { getAllHistoricalWrappedReports } from '@/utils/wrappedStats';
 
 type Quality = 'auto' | 'small' | 'medium' | 'large' | 'hd720';
 
@@ -46,17 +55,27 @@ const NAV_OPTIONS: Array<{
 
 export const SettingsPage: React.FC = () => {
   const { navMode, setNavMode } = useLayout();
+  const { user, syncStatus, lastSyncedAt, signInWithGoogle, signOutUser, syncNow } = useAuthSync();
   const { isInstalled } = usePWAInstall();
+
   const [quality, setQuality] = useState<Quality>('auto');
   const [dataSaver, setDataSaver] = useState(false);
   const [savedToast, setSavedToast] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
+  const [activeWrapped, setActiveWrapped] = useState<WrappedReport | null>(null);
+  const [{ unlockedReports, activePreviewReport }, setWrappedState] = useState(() =>
+    getAllHistoricalWrappedReports()
+  );
 
   useEffect(() => {
     const storedQuality = (localStorage.getItem('player.videoQuality') as Quality | null) || 'auto';
     const storedDataSaver = localStorage.getItem('player.dataSaver') === 'true';
     setQuality(storedQuality);
     setDataSaver(storedDataSaver);
+
+    const refreshReports = () => setWrappedState(getAllHistoricalWrappedReports());
+    window.addEventListener('7k-library-synced', refreshReports);
+    return () => window.removeEventListener('7k-library-synced', refreshReports);
   }, []);
 
   const flashSaved = () => {
@@ -76,15 +95,97 @@ export const SettingsPage: React.FC = () => {
     flashSaved();
   };
 
+  const syncSubtitle = user
+    ? syncStatus === 'syncing'
+      ? 'Syncing profile…'
+      : syncStatus === 'error'
+        ? 'Sync paused — local data is safe'
+        : lastSyncedAt
+          ? `Last synced ${new Date(lastSyncedAt).toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+            })}`
+          : 'Synced cleanly (1 compact cloud profile)'
+    : 'Local-first storage active. Sign in optionally to sync taste & library across devices.';
+
   return (
     <div className="app-page px-4 sm:px-6 pt-5 md:pt-7">
       <div className="max-w-3xl mx-auto space-y-6">
         <div className="flex items-center justify-between gap-3">
           <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Settings</h1>
-          {savedToast && (
-            <span className="text-xs font-medium text-emerald-300">Saved</span>
-          )}
+          {savedToast && <span className="text-xs font-medium text-emerald-300">Saved</span>}
         </div>
+
+        {/* Optional Google Cloud Sync */}
+        <section className="glass-surface rounded-2xl p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Cloud className="w-4 h-4 text-blue-200" />
+              <h2 className="text-sm font-semibold text-white">Account & Low-Quota Sync</h2>
+            </div>
+            <span className="text-[11px] font-medium px-2.5 py-1 rounded-lg bg-white/8 text-blue-100/80">
+              {user ? 'Google Connected' : 'Local-First'}
+            </span>
+          </div>
+
+          {user ? (
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-blue-200/15 bg-white/5 p-3.5">
+              <div className="flex items-center gap-3 min-w-0">
+                {user.photoURL ? (
+                  <img
+                    src={user.photoURL}
+                    alt={user.displayName || 'Account'}
+                    className="w-10 h-10 rounded-full object-cover shrink-0"
+                  />
+                ) : (
+                  <div className="w-10 h-10 rounded-full bg-blue-400/20 flex items-center justify-center text-sm font-bold text-white shrink-0">
+                    {(user.displayName || 'U')[0]}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-white truncate">
+                    {user.displayName || 'Google Listener'}
+                  </p>
+                  <p className="text-xs text-blue-100/65 truncate">{syncSubtitle}</p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void syncNow()}
+                  disabled={syncStatus === 'syncing'}
+                  className="min-h-[40px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-blue-200/15 text-xs font-medium text-white inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
+                  <span>Sync Now</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void signOutUser()}
+                  className="min-h-[40px] px-3.5 rounded-xl text-xs font-medium text-rose-200/85 hover:bg-rose-500/15 inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sign Out</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-blue-200/12 bg-white/5 p-4">
+              <p className="text-xs text-blue-100/75 max-w-md leading-relaxed">
+                {syncSubtitle}
+              </p>
+              <button
+                type="button"
+                onClick={() => void signInWithGoogle()}
+                className="min-h-[42px] px-4 rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs font-bold inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+              >
+                <LogIn className="w-4 h-4" />
+                <span>Sign in with Google</span>
+              </button>
+            </div>
+          )}
+        </section>
 
         {/* Navigation Layout Switcher */}
         <section className="glass-surface rounded-2xl p-5 space-y-3.5">
@@ -128,7 +229,7 @@ export const SettingsPage: React.FC = () => {
         <section className="glass-surface rounded-2xl p-5 space-y-4">
           <div className="flex items-center gap-2">
             <Gauge className="w-4 h-4 text-blue-200" />
-            <h2 className="text-sm font-semibold text-white">Stream Quality</h2>
+            <h2 className="text-sm font-semibold text-white">Stream Quality & Low-Network Mode</h2>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
@@ -157,7 +258,9 @@ export const SettingsPage: React.FC = () => {
               <Wifi className="w-4 h-4 text-blue-200 shrink-0" />
               <div className="min-w-0">
                 <p className="text-sm font-medium text-white">Data Saver</p>
-                <p className="text-xs text-blue-100/60">Use minimal video resolution on Auto</p>
+                <p className="text-xs text-blue-100/60">
+                  Lightweight thumbnails, smaller feed batches, and 144p stream mode on slow networks
+                </p>
               </div>
             </div>
             <input
@@ -167,6 +270,51 @@ export const SettingsPage: React.FC = () => {
               className="w-4 h-4 accent-blue-300 shrink-0"
             />
           </label>
+        </section>
+
+        {/* Listening Wrapped Schedule & Unlocked Stories */}
+        <section className="glass-surface rounded-2xl p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-cyan-300" />
+              <h2 className="text-sm font-semibold text-white">Monthly & Yearly Wrapped</h2>
+            </div>
+            {activePreviewReport && unlockedReports.length === 0 && (
+              <button
+                type="button"
+                onClick={() => setActiveWrapped(activePreviewReport)}
+                className="text-xs font-medium text-blue-200 hover:text-white underline underline-offset-2 transition-colors"
+              >
+                Preview Current
+              </button>
+            )}
+          </div>
+
+          {unlockedReports.length > 0 ? (
+            <div className="space-y-2">
+              {unlockedReports.map((rep) => (
+                <button
+                  key={rep.periodKey}
+                  type="button"
+                  onClick={() => setActiveWrapped(rep)}
+                  className="w-full rounded-xl border border-blue-200/15 bg-white/5 hover:bg-white/10 px-4 py-3 flex items-center justify-between gap-3 text-left transition-colors"
+                >
+                  <div>
+                    <p className="text-sm font-semibold text-white">{rep.periodLabel}</p>
+                    <p className="text-xs text-blue-100/60">
+                      {rep.totalMinutes} min · {rep.topArtist?.name || 'Music Mix'}
+                    </p>
+                  </div>
+                  <span className="text-xs font-semibold text-cyan-200">Play Story</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-blue-100/65 leading-relaxed">
+              Your listening minutes, top artists, and anthems are tracked quietly on-device. Animated
+              Wrapped stories unlock automatically at month-end and year-end.
+            </p>
+          )}
         </section>
 
         {/* App, Downloads & Legal */}
@@ -224,6 +372,8 @@ export const SettingsPage: React.FC = () => {
           </div>
         </section>
       </div>
+
+      <WrappedModal report={activeWrapped} onClose={() => setActiveWrapped(null)} />
     </div>
   );
 };

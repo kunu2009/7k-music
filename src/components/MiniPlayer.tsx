@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { PlayerStatus, YouTubeVideo } from '@/types';
+import { PlayerStatus, SleepTimerMode, YouTubeVideo } from '@/types';
 import { triggerHaptic } from '@/utils/feedback';
 import { useLayout } from '@/context/LayoutContext';
+import { getOptimizedThumbnail } from '@/utils/personalization';
 import {
   Play,
   Pause,
@@ -13,6 +14,8 @@ import {
   VolumeX,
   Maximize2,
   Music2,
+  ListMusic,
+  Moon,
 } from 'lucide-react';
 
 interface MiniPlayerProps {
@@ -27,6 +30,10 @@ interface MiniPlayerProps {
   onSeek: (time: number) => void;
   onToggleFavorite: () => void;
   onToggleMute: () => void;
+  onOpenQueue: () => void;
+  queueCount?: number;
+  sleepTimerMode?: SleepTimerMode;
+  sleepRemainingSeconds?: number | null;
   isMuted?: boolean;
   playerStatus?: PlayerStatus;
   playerErrorCode?: number | null;
@@ -44,6 +51,10 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
   onSeek,
   onToggleFavorite,
   onToggleMute,
+  onOpenQueue,
+  queueCount = 0,
+  sleepTimerMode = 'off',
+  sleepRemainingSeconds = null,
   isMuted = false,
   playerStatus = 'idle',
   playerErrorCode = null,
@@ -58,6 +69,7 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
 
   const activeTime = previewTime ?? currentTime;
   const progress = duration > 0 ? Math.min(100, Math.max(0, (activeTime / duration) * 100)) : 0;
+  const thumbUrl = getOptimizedThumbnail(video, 'compact');
 
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
@@ -102,6 +114,13 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
       ? 'bottom-[calc(0.65rem+env(safe-area-inset-bottom))] left-[4.25rem] right-2 md:bottom-3 md:left-[14.75rem] md:right-4'
       : 'bottom-[calc(4.35rem+env(safe-area-inset-bottom))] left-2 right-2 md:bottom-3 md:left-4 md:right-4';
 
+  const sleepBadge =
+    sleepTimerMode === 'end_of_track'
+      ? 'EOT'
+      : sleepRemainingSeconds !== null
+        ? `${Math.ceil(sleepRemainingSeconds / 60)}m`
+        : null;
+
   return (
     <div className={`fixed z-50 ${dockPositionClass}`}>
       <div className="max-w-5xl mx-auto glass-chrome border border-blue-200/18 rounded-2xl shadow-2xl overflow-hidden">
@@ -127,9 +146,9 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
             onClick={() => navigate('/now-playing')}
             className="flex items-center gap-2.5 sm:gap-3 flex-1 min-w-0 text-left rounded-xl hover:bg-white/5 p-1 -m-1 transition-colors"
           >
-            {!thumbFailed && video.thumbnails.default ? (
+            {!thumbFailed && thumbUrl ? (
               <img
-                src={video.thumbnails.default}
+                src={thumbUrl}
                 alt={video.title}
                 referrerPolicy="no-referrer"
                 onError={() => setThumbFailed(true)}
@@ -154,7 +173,7 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
           </button>
 
           {/* Center playback controls */}
-          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
             <button
               type="button"
               onClick={withHaptic(onPrevious)}
@@ -185,10 +204,28 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
             >
               <SkipForward className="w-4 h-4" />
             </button>
+
+            {/* Queue quick open on all viewports */}
+            <button
+              type="button"
+              onClick={withHaptic(onOpenQueue)}
+              className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-full hover:bg-white/10 text-blue-100/80 transition-colors relative"
+              aria-label={`Open queue (${queueCount})`}
+              title="Queue"
+            >
+              <ListMusic className="w-4 h-4" />
+            </button>
           </div>
 
-          {/* Right controls */}
-          <div className="hidden md:flex items-center gap-2 shrink-0">
+          {/* Right desktop controls */}
+          <div className="hidden md:flex items-center gap-1.5 shrink-0">
+            {sleepBadge && (
+              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-400/20 text-indigo-200 text-[11px] font-semibold tabular-nums">
+                <Moon className="w-3 h-3" />
+                {sleepBadge}
+              </span>
+            )}
+
             <span className="text-blue-100/65 text-xs tabular-nums mr-1">
               {formatTime(currentTime)} / {formatTime(duration)}
             </span>

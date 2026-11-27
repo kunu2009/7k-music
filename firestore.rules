@@ -1,0 +1,145 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hardened reusable primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBoundedStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 160));
+    }
+
+    function isBoundedObjectList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is map);
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+        'uid',
+        'hasCompletedOnboarding',
+        'selectedGenres',
+        'seedArtists',
+        'seedSongs',
+        'artistWeights',
+        'genreWeights',
+        'notInterestedIds',
+        'notInterestedChannels',
+        'favorites',
+        'playlists',
+        'wrappedPeriods',
+        'viewedWrappedPeriods',
+        'clientUpdatedMs',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid',
+        'hasCompletedOnboarding',
+        'selectedGenres',
+        'seedArtists',
+        'seedSongs',
+        'artistWeights',
+        'genreWeights',
+        'notInterestedIds',
+        'notInterestedChannels',
+        'favorites',
+        'playlists',
+        'wrappedPeriods',
+        'viewedWrappedPeriods',
+        'clientUpdatedMs',
+        'createdAt',
+        'updatedAt'
+      ])
+      && isValidId(data.uid)
+      && data.uid == request.auth.uid
+      && data.hasCompletedOnboarding is bool
+      && isBoundedStringList(data.selectedGenres, 30)
+      && isBoundedObjectList(data.seedArtists, 40)
+      && isBoundedObjectList(data.seedSongs, 50)
+      && data.artistWeights is map && data.artistWeights.keys().size() <= 60
+      && data.genreWeights is map && data.genreWeights.keys().size() <= 30
+      && isBoundedStringList(data.notInterestedIds, 100)
+      && isBoundedStringList(data.notInterestedChannels, 60)
+      && isBoundedObjectList(data.favorites, 150)
+      && isBoundedObjectList(data.playlists, 30)
+      && data.wrappedPeriods is map && data.wrappedPeriods.keys().size() <= 36
+      && isBoundedStringList(data.viewedWrappedPeriods, 36)
+      && data.clientUpdatedMs is int && data.clientUpdatedMs >= 0
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      // Strictly owner-only, verified single-document get; zero collection listing allowed
+      allow get: if isSignedIn() && isVerifiedUser() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'hasCompletedOnboarding',
+            'selectedGenres',
+            'seedArtists',
+            'seedSongs',
+            'artistWeights',
+            'genreWeights',
+            'notInterestedIds',
+            'notInterestedChannels',
+            'favorites',
+            'playlists',
+            'wrappedPeriods',
+            'viewedWrappedPeriods',
+            'clientUpdatedMs',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isSignedIn()
+        && isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId);
+    }
+  }
+}

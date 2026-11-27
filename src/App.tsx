@@ -2,14 +2,17 @@ import { Suspense, lazy, useEffect, useRef } from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
 import { PlayerProvider, usePlayer } from '@/context/PlayerContext';
 import { LayoutProvider, useLayout } from '@/context/LayoutContext';
+import { AuthSyncProvider } from '@/context/AuthSyncContext';
 import { Navigation } from '@/components/Navigation';
 import { NetworkBanner } from '@/components/NetworkBanner';
 import { MiniPlayer } from '@/components/MiniPlayer';
+import { QueueDrawer } from '@/components/QueueDrawer';
 import { PlayerToast } from '@/components/PlayerToast';
 import { AppNoticeToast } from '@/components/AppNoticeToast';
 import { PWAInstallPrompt } from '@/components/PWAInstallPrompt';
 import { PWAUpdatePrompt } from '@/components/PWAUpdatePrompt';
 import { SeoManager } from '@/components/SeoManager';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { HomePage } from '@/pages/HomePage';
 import { useFavorites } from '@/hooks/useStorage';
 import { VideoGridSkeleton } from '@/components/common';
@@ -57,6 +60,7 @@ function PlayerWrapper() {
   const { navMode } = useLayout();
   const {
     currentVideo,
+    queue,
     apiReady,
     playerStatus,
     playerErrorCode,
@@ -64,12 +68,16 @@ function PlayerWrapper() {
     isPlaying,
     currentTime,
     duration,
+    playbackRate,
+    sleepTimerMode,
+    sleepRemainingSeconds,
     playPause,
     next,
     previous,
     seekTo,
     toggleMute,
     isMuted,
+    openQueue,
     initPlayer,
   } = usePlayer();
 
@@ -126,6 +134,41 @@ function PlayerWrapper() {
     playerContainer.style.zIndex = '-1';
   }, [isNowPlayingPage, currentVideo]);
 
+  // Global keyboard shortcuts (Space play/pause, Arrows seek/skip, M mute)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!currentVideo) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        playPause();
+      } else if (e.key === 'm' || e.key === 'M') {
+        toggleMute();
+      } else if (e.key === 'ArrowRight' && e.shiftKey) {
+        next();
+      } else if (e.key === 'ArrowLeft' && e.shiftKey) {
+        previous();
+      } else if (e.key === 'ArrowRight') {
+        seekTo(Math.min(duration || currentTime + 10, currentTime + 10));
+      } else if (e.key === 'ArrowLeft') {
+        seekTo(Math.max(0, currentTime - 10));
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [currentVideo, currentTime, duration, playPause, toggleMute, next, previous, seekTo]);
+
   const handleToggleFavorite = async () => {
     if (!currentVideo) return;
     if (isFavorite(currentVideo.id)) {
@@ -162,7 +205,7 @@ function PlayerWrapper() {
       try {
         mediaSession.setPositionState({
           duration,
-          playbackRate: 1,
+          playbackRate,
           position: Math.min(currentTime, duration),
         });
       } catch {
@@ -187,7 +230,7 @@ function PlayerWrapper() {
     } catch {
       // Ignore unsupported media session handlers
     }
-  }, [currentVideo, isPlaying, currentTime, duration, playPause, previous, next, seekTo]);
+  }, [currentVideo, isPlaying, currentTime, duration, playbackRate, playPause, previous, next, seekTo]);
 
   const shellOffsetClass =
     navMode === 'sidebar'
@@ -217,6 +260,7 @@ function PlayerWrapper() {
       <PWAUpdatePrompt />
       <PlayerToast message={playerNotice} />
       <AppNoticeToast />
+      <QueueDrawer />
 
       {currentVideo && !isNowPlayingPage && (
         <MiniPlayer
@@ -231,6 +275,10 @@ function PlayerWrapper() {
           onSeek={seekTo}
           onToggleFavorite={handleToggleFavorite}
           onToggleMute={toggleMute}
+          onOpenQueue={openQueue}
+          queueCount={queue.length}
+          sleepTimerMode={sleepTimerMode}
+          sleepRemainingSeconds={sleepRemainingSeconds}
           isMuted={isMuted}
           playerStatus={playerStatus}
           playerErrorCode={playerErrorCode}
@@ -267,17 +315,21 @@ function App() {
   }, []);
 
   return (
-    <Router>
-      <LayoutProvider>
-        <PlayerProvider>
-          <div className="min-h-screen w-full overflow-x-hidden">
-            <Navigation />
-            <NetworkBanner />
-            <PlayerWrapper />
-          </div>
-        </PlayerProvider>
-      </LayoutProvider>
-    </Router>
+    <ErrorBoundary>
+      <Router>
+        <AuthSyncProvider>
+          <LayoutProvider>
+            <PlayerProvider>
+              <div className="min-h-screen w-full overflow-x-hidden">
+                <Navigation />
+                <NetworkBanner />
+                <PlayerWrapper />
+              </div>
+            </PlayerProvider>
+          </LayoutProvider>
+        </AuthSyncProvider>
+      </Router>
+    </ErrorBoundary>
   );
 }
 
