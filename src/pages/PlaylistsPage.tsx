@@ -4,6 +4,7 @@ import { usePlaylists } from '@/hooks/useStorage';
 import { LoadingSpinner, EmptyState } from '@/components/common';
 import { ArrowDown, ArrowUp, Copy, GripVertical, Library, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Playlist } from '@/types';
+import { SectionBackdrop } from '@/components/SectionBackdrop';
 
 export const PlaylistsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -114,27 +115,35 @@ export const PlaylistsPage: React.FC = () => {
 
   return (
     <div className="app-page px-3.5 sm:px-6 pt-4 md:pt-7">
-      <div className="max-w-7xl mx-auto min-w-0">
+      <div className="max-w-7xl mx-auto min-w-0 space-y-6">
         {/* Header */}
-        <div className="mb-6 sm:mb-8 flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2.5 mb-1">
-              <Library className="w-6 h-6 text-blue-200 shrink-0" />
-              <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Your Playlists</h1>
+        <section className="relative overflow-hidden rounded-3xl border border-blue-200/16 bg-[#071026]/55 p-5 sm:p-6 shadow-[0_12px_32px_rgba(2,6,18,0.38)]">
+          <SectionBackdrop
+            art="ipodWheel"
+            priority
+            imageOpacityClass="opacity-[0.30]"
+            scrimClassName="bg-gradient-to-r from-[#050b1b]/95 via-[#07122c]/80 to-[#07122d]/72"
+          />
+          <div className="relative z-[1] flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2.5 mb-1">
+                <Library className="w-6 h-6 text-blue-200 shrink-0" />
+                <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Your Playlists</h1>
+              </div>
+              <p className="text-blue-100/75 text-xs sm:text-sm">
+                Create and organize your music collections
+              </p>
             </div>
-            <p className="text-blue-100/70 text-xs sm:text-sm">
-              Create and organize your music collections
-            </p>
-          </div>
 
-          <button
-            onClick={() => setShowCreateModal(true)}
-            className="px-3.5 py-2 min-h-[40px] rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" />
-            Create Playlist
-          </button>
-        </div>
+            <button
+              onClick={() => setShowCreateModal(true)}
+              className="px-3.5 py-2 min-h-[40px] rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              Create Playlist
+            </button>
+          </div>
+        </section>
 
         {/* Content */}
         {loading ? (
@@ -150,7 +159,14 @@ export const PlaylistsPage: React.FC = () => {
             }}
           />
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+          <section className="relative overflow-hidden rounded-3xl border border-blue-200/16 bg-[#071026]/55 p-4 sm:p-6">
+            <SectionBackdrop
+              art="midnightCollage"
+              objectPosition="center 22%"
+              imageOpacityClass="opacity-[0.22]"
+              scrimClassName="bg-gradient-to-br from-[#050b1b]/92 via-[#07112a]/80 to-[#050b1c]/90"
+            />
+            <div className="relative z-[1] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
             {orderedPlaylists.map((playlist) => (
               <div
                 key={playlist.id}
@@ -237,7 +253,8 @@ export const PlaylistsPage: React.FC = () => {
                 </p>
               </div>
             ))}
-          </div>
+            </div>
+          </section>
         )}
 
         {/* Create Playlist Modal */}

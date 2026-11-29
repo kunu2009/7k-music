@@ -24,11 +24,15 @@ import {
   Compass,
   Flame,
   Music2,
+  Play,
   RefreshCw,
   SlidersHorizontal,
   Sparkles,
   UserCheck,
 } from 'lucide-react';
+import { OptimizedArtwork } from '@/components/OptimizedArtwork';
+import { SectionBackdrop } from '@/components/SectionBackdrop';
+import { ArtworkKey, isLightNetworkArtworkMode } from '@/utils/artwork';
 
 const HOME_CACHE_KEY = 'home-page-cache-v4';
 
@@ -38,6 +42,9 @@ interface HomeSection {
   subtitle?: string;
   icon: React.ReactNode;
   videos: YouTubeVideo[];
+  backdropArt: ArtworkKey;
+  backdropTreatment?: 'default' | 'duotone-dark' | 'framed-print';
+  backdropPosition?: string;
 }
 
 interface HomeStoredCache {
@@ -97,91 +104,80 @@ function HorizontalVideoRail({
   }
 
   return (
-    <section className="mb-8 sm:mb-9 min-w-0">
-      <div className="flex items-center justify-between gap-2 sm:gap-3 mb-3.5 min-w-0">
-        <div className="min-w-0 flex-1">
-          <h2 className="text-white text-lg sm:text-xl font-semibold flex items-center gap-2 min-w-0">
-            <span className="shrink-0">{section.icon}</span>
-            <span className="truncate">{section.title}</span>
-          </h2>
-          {section.subtitle && (
-            <p className="text-blue-100/60 text-xs mt-0.5 truncate">{section.subtitle}</p>
-          )}
-        </div>
+    <section className="relative overflow-hidden rounded-3xl border border-blue-200/16 bg-[#071026]/55 p-4 sm:p-6 mb-6 sm:mb-8 min-w-0 shadow-[0_14px_38px_rgba(2,6,18,0.45)]">
+      <SectionBackdrop
+        art={section.backdropArt}
+        treatment={section.backdropTreatment}
+        objectPosition={section.backdropPosition}
+        imageOpacityClass="opacity-[0.28]"
+        scrimClassName="bg-gradient-to-br from-[#040918]/92 via-[#07112a]/76 to-[#050b1c]/90"
+      />
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          {onToggleShowAll && section.videos.length > 0 && (
-            <button
-              type="button"
-              onClick={onToggleShowAll}
-              className="px-2.5 sm:px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-medium text-blue-100/80 hover:text-white hover:bg-white/10 transition-colors whitespace-nowrap"
-            >
-              {showAll ? 'Collapse' : 'See All'}
-            </button>
-          )}
-          {!showAll && section.videos.length > 0 && (
-            <div className="hidden sm:flex items-center gap-1">
+      <div className="relative z-[1] min-w-0">
+        <div className="flex items-center justify-between gap-2 sm:gap-3 mb-4 min-w-0">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-white text-lg sm:text-xl font-semibold flex items-center gap-2 min-w-0">
+              <span className="shrink-0">{section.icon}</span>
+              <span className="truncate">{section.title}</span>
+            </h2>
+            {section.subtitle && (
+              <p className="text-blue-100/70 text-xs mt-0.5 truncate">{section.subtitle}</p>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onToggleShowAll && section.videos.length > 0 && (
               <button
                 type="button"
-                aria-label={`Scroll ${section.title} left`}
-                onClick={() => scrollByAmount('left')}
-                className="w-8 h-8 rounded-lg border border-blue-200/15 text-blue-100/80 hover:bg-white/10 transition-colors inline-flex items-center justify-center"
+                onClick={onToggleShowAll}
+                className="px-2.5 sm:px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-medium text-blue-100/85 hover:text-white bg-white/5 hover:bg-white/10 border border-blue-200/15 transition-colors whitespace-nowrap"
               >
-                <ChevronLeft className="w-4 h-4" />
+                {showAll ? 'Collapse' : 'See All'}
               </button>
-              <button
-                type="button"
-                aria-label={`Scroll ${section.title} right`}
-                onClick={() => scrollByAmount('right')}
-                className="w-8 h-8 rounded-lg border border-blue-200/15 text-blue-100/80 hover:bg-white/10 transition-colors inline-flex items-center justify-center"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {loading && section.videos.length === 0 ? (
-        <div className="flex gap-3 sm:gap-4 overflow-x-hidden">
-          {Array.from({ length: 4 }).map((_, index) => (
-            <div
-              key={index}
-              className="w-[66vw] min-w-[205px] max-w-[252px] sm:w-[252px] shrink-0 glass-surface rounded-2xl overflow-hidden animate-pulse"
-            >
-              <div className="aspect-video bg-blue-200/10" />
-              <div className="p-3 sm:p-3.5 space-y-2">
-                <div className="h-4 bg-blue-200/10 rounded w-5/6" />
-                <div className="h-3 bg-blue-200/10 rounded w-1/2" />
+            )}
+            {!showAll && section.videos.length > 0 && (
+              <div className="hidden sm:flex items-center gap-1">
+                <button
+                  type="button"
+                  aria-label={`Scroll ${section.title} left`}
+                  onClick={() => scrollByAmount('left')}
+                  className="w-8 h-8 rounded-lg border border-blue-200/15 bg-white/5 text-blue-100/85 hover:bg-white/10 transition-colors inline-flex items-center justify-center"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Scroll ${section.title} right`}
+                  onClick={() => scrollByAmount('right')}
+                  className="w-8 h-8 rounded-lg border border-blue-200/15 bg-white/5 text-blue-100/85 hover:bg-white/10 transition-colors inline-flex items-center justify-center"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
               </div>
-            </div>
-          ))}
+            )}
+          </div>
         </div>
-      ) : showAll ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-4">
-          {section.videos.map((video) => (
-            <VideoCard
-              key={`${section.id}-${video.id}`}
-              video={video}
-              onPlay={() => onPlay(video, section.videos)}
-              onFavorite={onFavorite}
-              isFavorite={isFavorite(video.id)}
-              onAddToPlaylist={onAddToPlaylist}
-              onNotInterested={onNotInterested}
-            />
-          ))}
-        </div>
-      ) : (
-        <div
-          ref={scrollContainerRef}
-          className="flex gap-3 sm:gap-4 overflow-x-auto pb-2 snap-x snap-mandatory scrollbar-hide"
-        >
-          {section.videos.map((video) => (
-            <div
-              key={`${section.id}-${video.id}`}
-              className="w-[66vw] min-w-[205px] max-w-[252px] sm:w-[252px] snap-start shrink-0"
-            >
+
+        {loading && section.videos.length === 0 ? (
+          <div className="flex gap-3 sm:gap-4 overflow-x-hidden">
+            {Array.from({ length: 4 }).map((_, index) => (
+              <div
+                key={index}
+                className="w-[66vw] min-w-[205px] max-w-[252px] sm:w-[252px] shrink-0 glass-surface rounded-2xl overflow-hidden animate-pulse"
+              >
+                <div className="aspect-video bg-blue-200/10" />
+                <div className="p-3 sm:p-3.5 space-y-2">
+                  <div className="h-4 bg-blue-200/10 rounded w-5/6" />
+                  <div className="h-3 bg-blue-200/10 rounded w-1/2" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : showAll ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-4">
+            {section.videos.map((video) => (
               <VideoCard
+                key={`${section.id}-${video.id}`}
                 video={video}
                 onPlay={() => onPlay(video, section.videos)}
                 onFavorite={onFavorite}
@@ -189,10 +185,31 @@ function HorizontalVideoRail({
                 onAddToPlaylist={onAddToPlaylist}
                 onNotInterested={onNotInterested}
               />
-            </div>
-          ))}
-        </div>
-      )}
+            ))}
+          </div>
+        ) : (
+          <div
+            ref={scrollContainerRef}
+            className="flex gap-3 sm:gap-4 overflow-x-auto pb-1 snap-x snap-mandatory scrollbar-hide"
+          >
+            {section.videos.map((video) => (
+              <div
+                key={`${section.id}-${video.id}`}
+                className="w-[66vw] min-w-[205px] max-w-[252px] sm:w-[252px] snap-start shrink-0"
+              >
+                <VideoCard
+                  video={video}
+                  onPlay={() => onPlay(video, section.videos)}
+                  onFavorite={onFavorite}
+                  isFavorite={isFavorite(video.id)}
+                  onAddToPlaylist={onAddToPlaylist}
+                  onNotInterested={onNotInterested}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </section>
   );
 }
@@ -284,6 +301,8 @@ export const HomePage: React.FC = () => {
         subtitle: recommendationLabel || undefined,
         icon: <Sparkles className="w-4 h-4 text-blue-200" />,
         videos: recommendedVideos,
+        backdropArt: 'midnightCollage',
+        backdropPosition: 'center 24%',
       },
     ];
 
@@ -294,6 +313,8 @@ export const HomePage: React.FC = () => {
         subtitle: 'Tailored from your artist taste',
         icon: <UserCheck className="w-4 h-4 text-emerald-300" />,
         videos: artistMixVideos,
+        backdropArt: 'denimStars',
+        backdropPosition: 'center center',
       });
     }
 
@@ -304,6 +325,8 @@ export const HomePage: React.FC = () => {
         subtitle: recentReason || undefined,
         icon: <Music2 className="w-4 h-4 text-sky-200" />,
         videos: becausePlayedVideos,
+        backdropArt: 'vinylSpin',
+        backdropPosition: 'center center',
       });
     }
 
@@ -313,12 +336,17 @@ export const HomePage: React.FC = () => {
         title: 'Trending',
         icon: <Flame className="w-4 h-4 text-amber-300" />,
         videos: trendingVideos,
+        backdropArt: 'cobaltHalftone',
+        backdropPosition: 'center center',
       },
       {
         id: 'latest',
         title: 'New Releases',
         icon: <Compass className="w-4 h-4 text-cyan-200" />,
         videos: latestVideos,
+        backdropArt: 'libertyGuitar',
+        backdropTreatment: 'duotone-dark',
+        backdropPosition: 'center 28%',
       }
     );
 
@@ -545,11 +573,35 @@ export const HomePage: React.FC = () => {
     setUnlockedWrapped((prev) => (prev ? { ...prev, alreadyViewed: true } : null));
   };
 
+  const heroQueue = useMemo(() => {
+    if (recommendedVideos.length > 0) return recommendedVideos;
+    if (artistMixVideos.length > 0) return artistMixVideos;
+    return trendingVideos;
+  }, [recommendedVideos, artistMixVideos, trendingVideos]);
+
+  const dataSaverActive = isLightNetworkArtworkMode();
+
+  const handlePlayHeroMix = () => {
+    if (heroQueue.length > 0) {
+      playVideo(heroQueue[0], heroQueue);
+    } else {
+      setShowOnboarding(true);
+    }
+  };
+
+  const heroArtistSummary =
+    tasteProfile.seedArtists.length > 0
+      ? tasteProfile.seedArtists
+          .slice(0, 3)
+          .map((artist) => artist.name)
+          .join(' · ')
+      : 'Curated Midnight & Daily Soundwaves';
+
   return (
     <div className="app-page px-3.5 sm:px-6 pt-4 md:pt-7">
       <div className="max-w-7xl mx-auto min-w-0">
         {/* Clean, minimal Home header */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 mb-6 sm:mb-7">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 mb-5 sm:mb-6">
           <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Discover</h1>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -584,10 +636,153 @@ export const HomePage: React.FC = () => {
           </div>
         </div>
 
+        {/* Atmospheric Editorial Hero Artwork Showcase */}
+        <section
+          aria-label="Featured taste mix"
+          className="relative overflow-hidden rounded-3xl glass-surface border border-blue-200/18 mb-7 sm:mb-9"
+        >
+          {!dataSaverActive && (
+            <OptimizedArtwork
+              art="cobaltHalftone"
+              priority
+              className="absolute inset-0 w-full h-full opacity-25 pointer-events-none select-none"
+            />
+          )}
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#050a18]/96 via-[#08122b]/86 to-[#071128]/72" />
+
+          <div className="relative z-[1] grid grid-cols-1 lg:grid-cols-[minmax(0,1.02fr)_minmax(0,0.98fr)] items-stretch gap-5 sm:gap-7 p-4 sm:p-6 lg:p-7">
+            {/* Editorial Copy & Primary Action */}
+            <div className="flex flex-col justify-between gap-4 min-w-0">
+              <div className="space-y-2.5 min-w-0">
+                <p className="text-xs font-medium text-blue-200/85 truncate">
+                  7K Soundwaves · {heroArtistSummary}
+                </p>
+                <h2 className="text-2xl sm:text-3xl lg:text-[2.35rem] font-bold text-white leading-[1.12] tracking-tight max-w-xl">
+                  Midnight records &amp; tracks tuned to your ear
+                </h2>
+                <p className="text-xs sm:text-sm text-blue-100/72 max-w-md leading-relaxed">
+                  {recommendationLabel || 'Built from your favorite artists, recent sessions, and quiet late-night listens.'}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={handlePlayHeroMix}
+                  className="inline-flex items-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs sm:text-sm font-bold transition-colors shadow-[0_0_24px_rgba(168,192,255,0.3)] whitespace-nowrap"
+                >
+                  <Play className="w-4 h-4 fill-slate-950" />
+                  <span>{heroQueue.length > 0 ? 'Play Your Mix' : 'Pick Your Taste'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowOnboarding(true)}
+                  className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl border border-blue-200/20 bg-white/5 hover:bg-white/10 text-xs sm:text-sm font-medium text-blue-50 transition-colors whitespace-nowrap"
+                >
+                  <span>Edit Artists</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Curated Art Collage Grid */}
+            <button
+              type="button"
+              onClick={handlePlayHeroMix}
+              aria-label="Play featured mix"
+              className="group relative text-left rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300"
+            >
+              {dataSaverActive ? (
+                <div className="h-44 sm:h-52 lg:h-full min-h-[176px] rounded-2xl overflow-hidden border border-blue-200/20 relative">
+                  <OptimizedArtwork
+                    art="vinylSpin"
+                    priority
+                    className="w-full h-full"
+                    imgClassName="transition-transform duration-300 group-hover:scale-[1.03]"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/20 to-transparent flex items-end p-4">
+                    <span className="text-xs font-semibold text-white">
+                      {heroQueue[0]?.title || 'Start Your Mix'}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-12 gap-2.5 sm:gap-3 h-48 sm:h-56 lg:h-[264px]">
+                  {/* Focal Hero Panel */}
+                  <div className="col-span-6 h-full rounded-2xl overflow-hidden border border-blue-200/20 relative">
+                    <OptimizedArtwork
+                      art="denimStars"
+                      priority
+                      className="w-full h-full"
+                      imgClassName="transition-transform duration-300 group-hover:scale-[1.03]"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#040814]/85 via-transparent to-transparent flex items-end p-3 sm:p-3.5">
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-medium text-blue-200/85">Up Next in Mix</p>
+                        <p className="text-xs sm:text-sm font-semibold text-white truncate">
+                          {heroQueue[0]?.title || 'Midnight Sessions'}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Center Dual Stack */}
+                  <div className="col-span-3 h-full flex flex-col gap-2.5 sm:gap-3">
+                    <div className="flex-1 min-h-0 rounded-2xl overflow-hidden border border-blue-200/20">
+                      <OptimizedArtwork
+                        art="vinylSpin"
+                        priority
+                        className="w-full h-full"
+                        imgClassName="transition-transform duration-300 group-hover:scale-[1.04]"
+                      />
+                    </div>
+                    <div className="flex-1 min-h-0 rounded-2xl overflow-hidden border border-blue-200/20">
+                      <OptimizedArtwork
+                        art="midnightCollage"
+                        priority
+                        objectPosition="center 18%"
+                        className="w-full h-full"
+                        imgClassName="transition-transform duration-300 group-hover:scale-[1.04]"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Right Gallery Strip */}
+                  <div className="col-span-3 h-full flex flex-col gap-2.5 sm:gap-3">
+                    <div className="flex-1 min-h-0 rounded-2xl overflow-hidden border border-blue-200/20">
+                      <OptimizedArtwork
+                        art="bluesTrio"
+                        treatment="duotone-dark"
+                        priority
+                        className="w-full h-full"
+                        imgClassName="transition-transform duration-300 group-hover:scale-[1.04]"
+                      />
+                    </div>
+                    <div className="flex-1 min-h-0 rounded-2xl overflow-hidden border border-blue-200/20">
+                      <OptimizedArtwork
+                        art="libertyGuitar"
+                        treatment="framed-print"
+                        priority
+                        className="w-full h-full"
+                        imgClassName="transition-transform duration-300 group-hover:scale-[1.04]"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </button>
+          </div>
+        </section>
+
         {/* Celebratory Period-End Wrapped Reveal (Only shown when Month-End or Year-End unlocks) */}
         {unlockedWrapped && (
-          <div className="mb-6 glass-surface rounded-2xl p-4 sm:p-5 border border-cyan-300/30 bg-gradient-to-r from-blue-500/15 via-cyan-500/10 to-indigo-500/15 flex flex-wrap items-center justify-between gap-4 motion-fade-up">
-            <div className="flex items-center gap-3 min-w-0">
+          <div className="relative overflow-hidden mb-6 sm:mb-7 glass-surface rounded-3xl p-4 sm:p-5 border border-cyan-300/30 flex flex-wrap items-center justify-between gap-4 motion-fade-up">
+            <SectionBackdrop
+              art="ipodWheel"
+              imageOpacityClass="opacity-25"
+              scrimClassName="bg-gradient-to-r from-[#07142e]/92 via-[#091c40]/80 to-[#081533]/88"
+            />
+            <div className="relative z-[1] flex items-center gap-3 min-w-0">
               <div className="w-11 h-11 rounded-2xl bg-cyan-300/20 border border-cyan-200/30 flex items-center justify-center shrink-0">
                 <Sparkles className="w-5 h-5 text-cyan-200" />
               </div>
@@ -607,7 +802,7 @@ export const HomePage: React.FC = () => {
             <button
               type="button"
               onClick={handleOpenWrapped}
-              className="min-h-[42px] px-4 rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs font-bold transition-colors whitespace-nowrap"
+              className="relative z-[1] min-h-[42px] px-4 rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs font-bold transition-colors whitespace-nowrap"
             >
               {unlockedWrapped.alreadyViewed ? 'Replay Story' : 'Open Wrapped'}
             </button>

@@ -6,6 +6,7 @@ import { usePlayer } from '@/context/PlayerContext';
 import { useFavorites, usePlaylists } from '@/hooks/useStorage';
 import { YouTubeVideo } from '@/types';
 import { youtubeApi } from '@/utils/youtube';
+import { SectionBackdrop } from '@/components/SectionBackdrop';
 
 export const PlaylistDetailPage: React.FC = () => {
   const navigate = useNavigate();
@@ -283,62 +284,72 @@ export const PlaylistDetailPage: React.FC = () => {
           Back to Library
         </button>
 
-        <div className="mb-6 flex flex-wrap items-start sm:items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="text-2xl sm:text-3xl font-bold text-white mb-1 truncate">{playlist.name}</h1>
-            <p className="text-blue-100/70 text-xs sm:text-sm tabular-nums">
-              {orderedVideos.length} {orderedVideos.length === 1 ? 'track' : 'tracks'}
-            </p>
-          </div>
+        <section className="relative overflow-hidden rounded-3xl border border-blue-200/16 bg-[#071026]/55 p-5 sm:p-6 mb-5 shadow-[0_12px_32px_rgba(2,6,18,0.38)]">
+          <SectionBackdrop
+            art="midnightCollage"
+            priority
+            objectPosition="center 22%"
+            imageOpacityClass="opacity-[0.30]"
+            scrimClassName="bg-gradient-to-r from-[#050b1b]/95 via-[#07122c]/80 to-[#07122d]/72"
+          />
 
-          <div className="flex flex-wrap items-center gap-2">
-            {!isSelectMode ? (
-              <>
-                <button
-                  onClick={() => setIsSelectMode(true)}
-                  disabled={orderedVideos.length === 0}
-                  className="px-3.5 py-2 min-h-[40px] rounded-xl glass-surface text-xs font-medium text-blue-100 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2 transition-colors"
-                >
-                  <Square className="w-4 h-4" />
-                  Select
-                </button>
-                <button
-                  onClick={handlePlayAll}
-                  disabled={orderedVideos.length === 0}
-                  className="px-4 py-2 min-h-[40px] rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2 transition-colors"
-                >
-                  <Play className="w-4 h-4 fill-slate-950" />
-                  Play All
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  onClick={toggleSelectAll}
-                  className="px-3.5 py-2 min-h-[40px] rounded-xl glass-surface text-xs font-medium text-blue-100 hover:text-white inline-flex items-center gap-2 transition-colors"
-                >
-                  {selectedVideoIds.length === orderedVideos.length ? <Check className="w-4 h-4" /> : <Square className="w-4 h-4" />}
-                  {selectedVideoIds.length === orderedVideos.length ? 'Clear All' : 'Select All'}
-                </button>
-                <button
-                  onClick={() => void handleRemoveSelected()}
-                  disabled={selectedVideoIds.length === 0}
-                  className="px-3.5 py-2 min-h-[40px] bg-rose-600 hover:bg-rose-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-xl transition-colors inline-flex items-center gap-2"
-                >
-                  <Trash2 className="w-4 h-4" />
-                  Remove ({selectedVideoIds.length})
-                </button>
-                <button
-                  onClick={() => setIsSelectMode(false)}
-                  className="px-3.5 py-2 min-h-[40px] rounded-xl glass-surface text-xs font-medium text-blue-100 hover:text-white inline-flex items-center gap-2 transition-colors"
-                >
-                  <X className="w-4 h-4" />
-                  Cancel
-                </button>
-              </>
-            )}
+          <div className="relative z-[1] flex flex-wrap items-start sm:items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="text-2xl sm:text-3xl font-bold text-white mb-1 truncate">{playlist.name}</h1>
+              <p className="text-blue-100/75 text-xs sm:text-sm tabular-nums">
+                {orderedVideos.length} {orderedVideos.length === 1 ? 'track' : 'tracks'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {!isSelectMode ? (
+                <>
+                  <button
+                    onClick={() => setIsSelectMode(true)}
+                    disabled={orderedVideos.length === 0}
+                    className="px-3.5 py-2 min-h-[40px] rounded-xl glass-surface text-xs font-medium text-blue-100 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2 transition-colors"
+                  >
+                    <Square className="w-4 h-4" />
+                    Select
+                  </button>
+                  <button
+                    onClick={handlePlayAll}
+                    disabled={orderedVideos.length === 0}
+                    className="px-4 py-2 min-h-[40px] rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2 transition-colors"
+                  >
+                    <Play className="w-4 h-4 fill-slate-950" />
+                    Play All
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    onClick={toggleSelectAll}
+                    className="px-3.5 py-2 min-h-[40px] rounded-xl glass-surface text-xs font-medium text-blue-100 hover:text-white inline-flex items-center gap-2 transition-colors"
+                  >
+                    {selectedVideoIds.length === orderedVideos.length ? <Check className="w-4 h-4" /> : <Square className="w-4 h-4" />}
+                    {selectedVideoIds.length === orderedVideos.length ? 'Clear All' : 'Select All'}
+                  </button>
+                  <button
+                    onClick={() => void handleRemoveSelected()}
+                    disabled={selectedVideoIds.length === 0}
+                    className="px-3.5 py-2 min-h-[40px] bg-rose-600 hover:bg-rose-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-xl transition-colors inline-flex items-center gap-2"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    Remove ({selectedVideoIds.length})
+                  </button>
+                  <button
+                    onClick={() => setIsSelectMode(false)}
+                    className="px-3.5 py-2 min-h-[40px] rounded-xl glass-surface text-xs font-medium text-blue-100 hover:text-white inline-flex items-center gap-2 transition-colors"
+                  >
+                    <X className="w-4 h-4" />
+                    Cancel
+                  </button>
+                </>
+              )}
+            </div>
           </div>
-        </div>
+        </section>
 
         <div className="mb-5">
           <div className="relative">

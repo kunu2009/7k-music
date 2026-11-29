@@ -8,9 +8,44 @@ import { usePlayer } from '@/context/PlayerContext';
 import { useFavorites, usePlaylists } from '@/hooks/useStorage';
 import { PlaylistPickerModal } from '@/components/PlaylistPickerModal';
 import { Search as SearchIcon } from 'lucide-react';
+import { OptimizedArtwork } from '@/components/OptimizedArtwork';
+import { SectionBackdrop } from '@/components/SectionBackdrop';
+import { ArtworkKey } from '@/utils/artwork';
 
 const SEARCH_CACHE_PREFIX = 'search-cache-v2:';
 const QUICK_TOPICS = ['Lo-fi', 'Pop Hits', 'Hip-Hop', 'Indie', 'EDM', 'Acoustic'];
+
+const SONIC_CRATES: Array<{
+  id: string;
+  title: string;
+  subtitle: string;
+  query: string;
+  art: ArtworkKey;
+  treatment?: 'default' | 'framed-print' | 'duotone-dark';
+}> = [
+  {
+    id: 'crate-wheel',
+    title: 'Essential Rotation',
+    subtitle: 'Indie, alt-pop & timeless staples',
+    query: 'indie alternative pop hits',
+    art: 'ipodWheel',
+  },
+  {
+    id: 'crate-vinyl',
+    title: 'Turntable Sessions',
+    subtitle: 'Grunge, rock & midnight records',
+    query: 'classic alternative rock vinyl hits',
+    art: 'vinylSpin',
+  },
+  {
+    id: 'crate-blues',
+    title: 'Blues, Jazz & Soul',
+    subtitle: 'Warm brass, keys & live acoustics',
+    query: 'blues jazz soul live session',
+    art: 'bluesTrio',
+    treatment: 'framed-print',
+  },
+];
 
 const SEARCH_NOISE_TERMS = [
   'official',
@@ -167,34 +202,79 @@ export const SearchPage: React.FC = () => {
   return (
     <div className="app-page px-4 sm:px-6 pt-5 md:pt-7">
       <div className="max-w-7xl mx-auto space-y-6">
-        <div className="space-y-4 max-w-2xl">
-          <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Search</h1>
-          <SearchBar onSearch={(q) => void handleSearch(q)} placeholder="Songs, artists, or moods…" />
+        <section className="relative overflow-hidden rounded-3xl border border-blue-200/16 bg-[#071026]/55 p-5 sm:p-7 shadow-[0_12px_32px_rgba(2,6,18,0.38)]">
+          <SectionBackdrop
+            art="ipodWheel"
+            priority
+            imageOpacityClass="opacity-[0.28]"
+            scrimClassName="bg-gradient-to-r from-[#050b1b]/95 via-[#07122c]/82 to-[#07122d]/68"
+          />
 
-          {!hasSearched && (
-            <div className="flex flex-wrap gap-2 pt-1">
-              {QUICK_TOPICS.map((topic) => (
-                <button
-                  key={topic}
-                  type="button"
-                  onClick={() => void handleSearch(`${topic} music`)}
-                  className="px-3.5 py-1.5 rounded-xl glass-surface text-xs font-medium text-blue-100/85 hover:text-white hover:bg-white/10 transition-colors whitespace-nowrap"
-                >
-                  {topic}
-                </button>
-              ))}
+          <div className="relative z-[1] space-y-4 max-w-2xl">
+            <div>
+              <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Search</h1>
+              <p className="text-xs sm:text-sm text-blue-100/72 mt-1">
+                Find tracks, live sessions, artists, or late-night moods
+              </p>
             </div>
-          )}
-        </div>
+            <SearchBar onSearch={(q) => void handleSearch(q)} placeholder="Songs, artists, or moods…" />
+
+            {!hasSearched && (
+              <div className="flex flex-wrap gap-2 pt-1">
+                {QUICK_TOPICS.map((topic) => (
+                  <button
+                    key={topic}
+                    type="button"
+                    onClick={() => void handleSearch(`${topic} music`)}
+                    className="px-3.5 py-1.5 rounded-xl bg-white/8 hover:bg-white/14 border border-blue-200/16 text-xs font-medium text-blue-100/90 hover:text-white transition-colors whitespace-nowrap"
+                  >
+                    {topic}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
 
         {loading ? (
           <VideoGridSkeleton count={8} />
         ) : !hasSearched ? (
-          <EmptyState
-            icon={<SearchIcon className="w-11 h-11" />}
-            title="Find a track"
-            description="Search any song, artist, or genre, or pick a quick topic above."
-          />
+          <section className="relative overflow-hidden rounded-3xl border border-blue-200/16 bg-[#071026]/55 p-4 sm:p-6 space-y-4">
+            <SectionBackdrop
+              art="midnightCollage"
+              objectPosition="center 20%"
+              imageOpacityClass="opacity-[0.24]"
+              scrimClassName="bg-gradient-to-br from-[#050b1b]/92 via-[#07112a]/80 to-[#050b1c]/90"
+            />
+            <div className="relative z-[1] space-y-3.5">
+              <h2 className="text-sm sm:text-base font-semibold text-white">Start with a Crate</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                {SONIC_CRATES.map((crate) => (
+                  <button
+                    key={crate.id}
+                    type="button"
+                    onClick={() => void handleSearch(crate.query)}
+                    className="group glass-surface rounded-2xl p-3 text-left interactive-lift flex sm:flex-col items-center sm:items-stretch gap-3.5 sm:gap-3"
+                  >
+                    <div className="w-24 h-24 sm:w-full sm:aspect-[4/3] rounded-xl overflow-hidden shrink-0">
+                      <OptimizedArtwork
+                        art={crate.art}
+                        treatment={crate.treatment || 'default'}
+                        className="w-full h-full rounded-xl"
+                        imgClassName="transition-transform duration-300 group-hover:scale-[1.03]"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-base font-semibold text-white group-hover:text-blue-100 transition-colors truncate">
+                        {crate.title}
+                      </h3>
+                      <p className="text-xs text-blue-100/65 mt-0.5 line-clamp-2">{crate.subtitle}</p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </section>
         ) : searchResults.length === 0 ? (
           <EmptyState
             icon={<SearchIcon className="w-11 h-11" />}

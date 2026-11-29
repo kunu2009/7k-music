@@ -22,6 +22,7 @@ import { triggerHaptic } from '@/utils/feedback';
 import { LyricsSuggestion, lyricsApi } from '@/utils/lyrics';
 import { musicBrainzApi } from '@/utils/musicbrainz';
 import { PlaybackSpeed, SleepTimerMode } from '@/types';
+import { OptimizedArtwork } from '@/components/OptimizedArtwork';
 
 const SPEED_OPTIONS: PlaybackSpeed[] = [0.75, 1, 1.25, 1.5];
 
@@ -260,10 +261,25 @@ export function NowPlayingPage() {
             {/* Video Area */}
             <div className="w-full min-w-0">
               <div className="mx-auto w-full max-w-[920px] aspect-video rounded-2xl sm:rounded-3xl glass-surface relative overflow-hidden">
+                {/* Ambient turntable & track underlay shown smoothly until fixed iframe layer renders */}
+                <OptimizedArtwork
+                  art="vinylSpin"
+                  priority
+                  className="absolute inset-0 w-full h-full opacity-40 pointer-events-none"
+                />
+                {currentVideo.thumbnails.high && (
+                  <img
+                    src={currentVideo.thumbnails.high}
+                    alt={currentVideo.title}
+                    referrerPolicy="no-referrer"
+                    className="absolute inset-0 w-full h-full object-cover opacity-35 blur-sm scale-105 pointer-events-none"
+                  />
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-[#050a18]/80 via-[#071128]/35 to-[#050a18]/50 pointer-events-none" />
                 <div id="youtube-player-host" className="absolute inset-0 z-[1]" />
                 {isLoadingState && (
-                  <div className="absolute inset-0 p-4 animate-pulse">
-                    <div className="w-full h-full rounded-2xl bg-white/10" />
+                  <div className="pointer-events-none absolute bottom-3 left-3 z-[2] rounded-lg bg-slate-950/75 px-2.5 py-1 text-[11px] font-medium text-blue-100">
+                    {playerStatus === 'buffering' ? 'Buffering stream…' : 'Connecting stream…'}
                   </div>
                 )}
               </div>
@@ -556,13 +572,22 @@ export function NowPlayingPage() {
               </div>
             )}
 
-            <div className="glass-surface rounded-2xl p-4">
-              <div className="flex items-center justify-between gap-3 mb-2">
-                <h3 className="text-white font-semibold">Lyrics</h3>
-                {metadataLoading && !metadata && (
-                  <span className="text-xs text-blue-100/55">Loading track facts...</span>
-                )}
+            <div className="glass-surface rounded-2xl overflow-hidden">
+              <div className="relative h-20 overflow-hidden border-b border-blue-200/12">
+                <OptimizedArtwork
+                  art="midnightCollage"
+                  objectPosition="center 16%"
+                  className="w-full h-full opacity-55"
+                />
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0a132c] via-[#0a132c]/55 to-transparent" />
+                <div className="absolute inset-x-4 bottom-2.5 flex items-center justify-between gap-3">
+                  <h3 className="text-white font-semibold">Lyrics</h3>
+                  {metadataLoading && !metadata && (
+                    <span className="text-xs text-blue-100/65">Loading track facts...</span>
+                  )}
+                </div>
               </div>
+              <div className="p-4">
               {lyricsLoading ? (
                 <p className="text-blue-100/75 text-sm">Loading lyrics...</p>
               ) : (
@@ -597,6 +622,7 @@ export function NowPlayingPage() {
                   )}
                 </>
               )}
+              </div>
             </div>
           </aside>
         </div>

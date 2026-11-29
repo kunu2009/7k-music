@@ -13,6 +13,7 @@ import { PWAInstallPrompt } from '@/components/PWAInstallPrompt';
 import { PWAUpdatePrompt } from '@/components/PWAUpdatePrompt';
 import { SeoManager } from '@/components/SeoManager';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { AmbientBackdrop } from '@/components/AmbientBackdrop';
 import { HomePage } from '@/pages/HomePage';
 import { useFavorites } from '@/hooks/useStorage';
 import { VideoGridSkeleton } from '@/components/common';
@@ -72,6 +73,8 @@ function PlayerWrapper() {
     sleepTimerMode,
     sleepRemainingSeconds,
     playPause,
+    playDirect,
+    pauseDirect,
     next,
     previous,
     seekTo,
@@ -96,43 +99,90 @@ function PlayerWrapper() {
     }
   }, [apiReady, initPlayer]);
 
+  // Keep #youtube-player permanently mounted in document.body so moving to/from
+  // /now-playing NEVER reparents or reloads the live YouTube iframe.
   useEffect(() => {
     const playerContainer = document.getElementById('youtube-player');
     if (!playerContainer) return;
 
-    const playerHost = document.getElementById('youtube-player-host');
+    const hideOffscreen = () => {
+      playerContainer.style.position = 'fixed';
+      playerContainer.style.top = '0px';
+      playerContainer.style.left = '0px';
+      playerContainer.style.transform = 'translate3d(-10000px, -10000px, 0)';
+      playerContainer.style.width = '320px';
+      playerContainer.style.height = '180px';
+      playerContainer.style.borderRadius = '0px';
+      playerContainer.style.overflow = 'hidden';
+      playerContainer.style.opacity = '0';
+      playerContainer.style.pointerEvents = 'none';
+      playerContainer.style.zIndex = '-1';
+    };
 
-    if (isNowPlayingPage && currentVideo && playerHost) {
-      if (playerContainer.parentElement !== playerHost) {
-        playerHost.appendChild(playerContainer);
-      }
-
-      playerContainer.style.position = 'absolute';
-      playerContainer.style.top = '0';
-      playerContainer.style.left = '0';
-      playerContainer.style.transform = 'none';
-      playerContainer.style.width = '100%';
-      playerContainer.style.height = '100%';
-      playerContainer.style.opacity = '1';
-      playerContainer.style.pointerEvents = 'auto';
-      playerContainer.style.zIndex = '1';
+    if (!isNowPlayingPage || !currentVideo) {
+      hideOffscreen();
       return;
     }
 
-    if (playerContainer.parentElement !== document.body) {
-      document.body.appendChild(playerContainer);
-    }
+    let rafId: number | null = null;
+    let resizeObserver: ResizeObserver | null = null;
+    let observedHost: HTMLElement | null = null;
 
-    playerContainer.style.position = 'fixed';
-    playerContainer.style.top = '-10000px';
-    playerContainer.style.left = '-10000px';
-    playerContainer.style.transform = 'none';
-    playerContainer.style.width = '320px';
-    playerContainer.style.height = '180px';
-    playerContainer.style.opacity = '0';
-    playerContainer.style.pointerEvents = 'none';
-    playerContainer.style.zIndex = '-1';
-  }, [isNowPlayingPage, currentVideo]);
+    const syncGeometry = () => {
+      const host = document.getElementById('youtube-player-host');
+      if (!host) {
+        hideOffscreen();
+        return;
+      }
+
+      if (host !== observedHost && 'ResizeObserver' in window) {
+        resizeObserver?.disconnect();
+        resizeObserver = new ResizeObserver(syncGeometry);
+        resizeObserver.observe(host);
+        observedHost = host;
+      }
+
+      const rect = host.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) {
+        hideOffscreen();
+        return;
+      }
+
+      const radius = window.innerWidth >= 640 ? '24px' : '16px';
+      playerContainer.style.position = 'fixed';
+      playerContainer.style.top = '0px';
+      playerContainer.style.left = '0px';
+      playerContainer.style.transform = `translate3d(${Math.round(rect.left)}px, ${Math.round(rect.top)}px, 0)`;
+      playerContainer.style.width = `${Math.round(rect.width)}px`;
+      playerContainer.style.height = `${Math.round(rect.height)}px`;
+      playerContainer.style.borderRadius = radius;
+      playerContainer.style.overflow = 'hidden';
+      playerContainer.style.opacity = '1';
+      playerContainer.style.pointerEvents = 'auto';
+      playerContainer.style.zIndex = '20';
+    };
+
+    syncGeometry();
+    let frames = 0;
+    const settleLoop = () => {
+      syncGeometry();
+      frames += 1;
+      if (frames < 24) {
+        rafId = window.requestAnimationFrame(settleLoop);
+      }
+    };
+    rafId = window.requestAnimationFrame(settleLoop);
+
+    window.addEventListener('scroll', syncGeometry, { passive: true });
+    window.addEventListener('resize', syncGeometry, { passive: true });
+
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      resizeObserver?.disconnect();
+      window.removeEventListener('scroll', syncGeometry);
+      window.removeEventListener('resize', syncGeometry);
+    };
+  }, [isNowPlayingPage, currentVideo, navMode]);
 
   // Global keyboard shortcuts (Space play/pause, Arrows seek/skip, M mute)
   useEffect(() => {
@@ -214,12 +264,8 @@ function PlayerWrapper() {
     }
 
     try {
-      mediaSession.setActionHandler('play', () => {
-        if (!isPlaying) playPause();
-      });
-      mediaSession.setActionHandler('pause', () => {
-        if (isPlaying) playPause();
-      });
+      mediaSession.setActionHandler('play', playDirect);
+      mediaSession.setActionHandler('pause', pauseDirect);
       mediaSession.setActionHandler('previoustrack', previous);
       mediaSession.setActionHandler('nexttrack', next);
       mediaSession.setActionHandler('seekto', (details) => {
@@ -230,7 +276,18 @@ function PlayerWrapper() {
     } catch {
       // Ignore unsupported media session handlers
     }
-  }, [currentVideo, isPlaying, currentTime, duration, playbackRate, playPause, previous, next, seekTo]);
+  }, [
+    currentVideo,
+    isPlaying,
+    currentTime,
+    duration,
+    playbackRate,
+    playDirect,
+    pauseDirect,
+    previous,
+    next,
+    seekTo,
+  ]);
 
   const shellOffsetClass =
     navMode === 'sidebar'
@@ -295,11 +352,12 @@ function App() {
       const playerDiv = document.createElement('div');
       playerDiv.id = 'youtube-player';
       playerDiv.style.position = 'fixed';
-      playerDiv.style.top = '-10000px';
-      playerDiv.style.left = '-10000px';
-      playerDiv.style.transform = 'none';
+      playerDiv.style.top = '0px';
+      playerDiv.style.left = '0px';
+      playerDiv.style.transform = 'translate3d(-10000px, -10000px, 0)';
       playerDiv.style.width = '320px';
       playerDiv.style.height = '180px';
+      playerDiv.style.overflow = 'hidden';
       playerDiv.style.opacity = '0';
       playerDiv.style.pointerEvents = 'none';
       playerDiv.style.zIndex = '-1';
@@ -320,7 +378,8 @@ function App() {
         <AuthSyncProvider>
           <LayoutProvider>
             <PlayerProvider>
-              <div className="min-h-screen w-full overflow-x-hidden">
+              <div className="relative min-h-screen w-full overflow-x-hidden">
+                <AmbientBackdrop />
                 <Navigation />
                 <NetworkBanner />
                 <PlayerWrapper />

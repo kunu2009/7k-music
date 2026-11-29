@@ -20,31 +20,77 @@ import { VideoGridSkeleton } from '@/components/common';
 import { usePlayer } from '@/context/PlayerContext';
 import { useFavorites, usePlaylists } from '@/hooks/useStorage';
 import { PlaylistPickerModal } from '@/components/PlaylistPickerModal';
+import { OptimizedArtwork } from '@/components/OptimizedArtwork';
+import { SectionBackdrop } from '@/components/SectionBackdrop';
+import { ArtworkKey, isLightNetworkArtworkMode } from '@/utils/artwork';
 
-const GENRES = [
-  { id: 'pop', name: 'Pop', icon: Sparkles, query: 'pop music hits' },
-  { id: 'rock', name: 'Rock', icon: Guitar, query: 'rock music hits' },
-  { id: 'hip-hop', name: 'Hip-Hop', icon: Trophy, query: 'hip hop rap music' },
-  { id: 'edm', name: 'EDM', icon: Drum, query: 'edm electronic dance music' },
-  { id: 'jazz', name: 'Jazz', icon: Waves, query: 'jazz music' },
-  { id: 'classical', name: 'Classical', icon: Library, query: 'classical music' },
-  { id: 'country', name: 'Country', icon: Guitar, query: 'country music hits' },
-  { id: 'latin', name: 'Latin', icon: PartyPopper, query: 'latin music reggaeton' },
-  { id: 'rnb', name: 'R&B', icon: HeartHandshake, query: 'rnb soul music' },
-  { id: 'indie', name: 'Indie', icon: MoonStar, query: 'indie alternative music' },
-  { id: 'kpop', name: 'K-Pop', icon: Sparkles, query: 'kpop music' },
-  { id: 'reggae', name: 'Reggae', icon: Waves, query: 'reggae music' },
+interface CategoryItem {
+  id: string;
+  name: string;
+  icon: typeof Sparkles;
+  query: string;
+  art: ArtworkKey;
+  treatment?: 'default' | 'duotone-dark';
+}
+
+const GENRES: CategoryItem[] = [
+  { id: 'pop', name: 'Pop', icon: Sparkles, query: 'pop music hits', art: 'cobaltHalftone' },
+  {
+    id: 'rock',
+    name: 'Rock',
+    icon: Guitar,
+    query: 'rock music hits',
+    art: 'libertyGuitar',
+    treatment: 'duotone-dark',
+  },
+  { id: 'hip-hop', name: 'Hip-Hop', icon: Trophy, query: 'hip hop rap music', art: 'denimStars' },
+  { id: 'edm', name: 'EDM', icon: Drum, query: 'edm electronic dance music', art: 'ipodWheel' },
+  {
+    id: 'jazz',
+    name: 'Jazz',
+    icon: Waves,
+    query: 'jazz music',
+    art: 'bluesTrio',
+    treatment: 'duotone-dark',
+  },
+  { id: 'classical', name: 'Classical', icon: Library, query: 'classical music', art: 'vinylSpin' },
+  {
+    id: 'country',
+    name: 'Country',
+    icon: Guitar,
+    query: 'country music hits',
+    art: 'denimStars',
+  },
+  { id: 'latin', name: 'Latin', icon: PartyPopper, query: 'latin music reggaeton', art: 'cobaltHalftone' },
+  { id: 'rnb', name: 'R&B', icon: HeartHandshake, query: 'rnb soul music', art: 'vinylSpin' },
+  { id: 'indie', name: 'Indie', icon: MoonStar, query: 'indie alternative music', art: 'midnightCollage' },
+  { id: 'kpop', name: 'K-Pop', icon: Sparkles, query: 'kpop music', art: 'ipodWheel' },
+  { id: 'reggae', name: 'Reggae', icon: Waves, query: 'reggae music', art: 'snoopyListen' },
 ];
 
-const MOODS = [
-  { id: 'chill', name: 'Chill', icon: Waves, query: 'chill relaxing music' },
-  { id: 'workout', name: 'Workout', icon: Trophy, query: 'workout gym music' },
-  { id: 'party', name: 'Party', icon: PartyPopper, query: 'party dance music' },
-  { id: 'sad', name: 'Emotional', icon: CloudRain, query: 'sad emotional music' },
-  { id: 'happy', name: 'Upbeat', icon: Sparkles, query: 'happy upbeat music' },
-  { id: 'focus', name: 'Focus', icon: Library, query: 'focus study music' },
-  { id: 'sleep', name: 'Sleep', icon: MoonStar, query: 'sleep relaxation music' },
-  { id: 'romantic', name: 'Romantic', icon: Wine, query: 'romantic love songs' },
+const MOODS: CategoryItem[] = [
+  { id: 'chill', name: 'Chill', icon: Waves, query: 'chill relaxing music', art: 'snoopyListen' },
+  {
+    id: 'workout',
+    name: 'Workout',
+    icon: Trophy,
+    query: 'workout gym music',
+    art: 'libertyGuitar',
+    treatment: 'duotone-dark',
+  },
+  { id: 'party', name: 'Party', icon: PartyPopper, query: 'party dance music', art: 'cobaltHalftone' },
+  { id: 'sad', name: 'Emotional', icon: CloudRain, query: 'sad emotional music', art: 'denimStars' },
+  { id: 'happy', name: 'Upbeat', icon: Sparkles, query: 'happy upbeat music', art: 'ipodWheel' },
+  {
+    id: 'focus',
+    name: 'Focus',
+    icon: Library,
+    query: 'focus study music',
+    art: 'bluesTrio',
+    treatment: 'duotone-dark',
+  },
+  { id: 'sleep', name: 'Sleep', icon: MoonStar, query: 'sleep relaxation music', art: 'snoopyListen' },
+  { id: 'romantic', name: 'Romantic', icon: Wine, query: 'romantic love songs', art: 'midnightCollage' },
 ];
 
 export function CategoriesPage() {
@@ -53,7 +99,12 @@ export function CategoriesPage() {
   const { playlists, addToPlaylist, createPlaylist } = usePlaylists();
 
   const [activeTab, setActiveTab] = useState<'genres' | 'moods'>('genres');
-  const [selectedCategory, setSelectedCategory] = useState<{ id: string; name: string } | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState<{
+    id: string;
+    name: string;
+    art: ArtworkKey;
+    treatment?: 'default' | 'duotone-dark';
+  } | null>(null);
   const [videos, setVideos] = useState<YouTubeVideo[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedVideoForPlaylist, setSelectedVideoForPlaylist] = useState<YouTubeVideo | null>(null);
@@ -67,15 +118,20 @@ export function CategoriesPage() {
 
   const currentCategories = activeTab === 'genres' ? GENRES : MOODS;
 
-  const handleCategoryClick = async (query: string, category: { id: string; name: string }) => {
+  const handleCategoryClick = async (category: CategoryItem) => {
     abortControllerRef.current?.abort();
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
-    setSelectedCategory(category);
+    setSelectedCategory({
+      id: category.id,
+      name: category.name,
+      art: category.art,
+      treatment: category.treatment,
+    });
     setLoading(true);
     try {
-      const results = await youtubeApi.searchMusicVideos(query, 20, undefined, controller.signal);
+      const results = await youtubeApi.searchMusicVideos(category.query, 20, undefined, controller.signal);
       if (!controller.signal.aborted) {
         setVideos(results);
       }
@@ -98,52 +154,83 @@ export function CategoriesPage() {
     }
   };
 
+  const headerArt: ArtworkKey = selectedCategory
+    ? selectedCategory.art
+    : activeTab === 'genres'
+      ? 'bluesTrio'
+      : 'snoopyListen';
+
+  const headerTreatment = selectedCategory
+    ? selectedCategory.treatment
+    : activeTab === 'genres'
+      ? 'duotone-dark'
+      : 'default';
+
   return (
     <div className="app-page px-4 sm:px-6 pt-5 md:pt-7">
       <div className="max-w-7xl mx-auto space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            {selectedCategory && (
-              <button
-                type="button"
-                onClick={() => {
-                  abortControllerRef.current?.abort();
-                  setSelectedCategory(null);
-                  setVideos([]);
-                }}
-                aria-label="Back to categories"
-                className="min-h-[40px] min-w-[40px] rounded-xl glass-surface inline-flex items-center justify-center text-blue-100 hover:text-white transition-colors"
-              >
-                <ChevronLeft className="w-5 h-5" />
-              </button>
-            )}
-            <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
-              {selectedCategory ? selectedCategory.name : 'Explore'}
-            </h1>
-          </div>
+        <section className="relative overflow-hidden rounded-3xl border border-blue-200/16 bg-[#071026]/55 p-5 sm:p-6 shadow-[0_12px_32px_rgba(2,6,18,0.38)]">
+          <SectionBackdrop
+            art={headerArt}
+            treatment={headerTreatment}
+            priority
+            imageOpacityClass="opacity-[0.30]"
+            scrimClassName="bg-gradient-to-r from-[#050b1b]/95 via-[#07122c]/80 to-[#07122d]/72"
+          />
 
-          <div className="inline-flex items-center gap-1 p-1 rounded-xl glass-surface">
-            {(['genres', 'moods'] as const).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => {
-                  abortControllerRef.current?.abort();
-                  setActiveTab(tab);
-                  setSelectedCategory(null);
-                  setVideos([]);
-                }}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-medium capitalize transition-colors whitespace-nowrap ${
-                  activeTab === tab
-                    ? 'bg-blue-100 text-slate-950 font-semibold'
-                    : 'text-blue-100/75 hover:text-white'
-                }`}
-              >
-                {tab}
-              </button>
-            ))}
+          <div className="relative z-[1] flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              {selectedCategory && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    abortControllerRef.current?.abort();
+                    setSelectedCategory(null);
+                    setVideos([]);
+                  }}
+                  aria-label="Back to categories"
+                  className="min-h-[40px] min-w-[40px] rounded-xl glass-surface inline-flex items-center justify-center text-blue-100 hover:text-white transition-colors shrink-0"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+              )}
+              <div className="min-w-0">
+                <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight truncate">
+                  {selectedCategory ? selectedCategory.name : 'Explore'}
+                </h1>
+                <p className="text-xs sm:text-sm text-blue-100/72 mt-0.5 truncate">
+                  {selectedCategory
+                    ? `Curated ${selectedCategory.name.toLowerCase()} streams ready to queue`
+                    : activeTab === 'genres'
+                      ? 'Browse genres from late-night jazz to arena rock'
+                      : 'Pick a mood and let the room shift around you'}
+                </p>
+              </div>
+            </div>
+
+            <div className="inline-flex items-center gap-1 p-1 rounded-xl glass-surface">
+              {(['genres', 'moods'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => {
+                    abortControllerRef.current?.abort();
+                    setActiveTab(tab);
+                    setSelectedCategory(null);
+                    setVideos([]);
+                  }}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-medium capitalize transition-colors whitespace-nowrap ${
+                    activeTab === tab
+                      ? 'bg-blue-100 text-slate-950 font-semibold'
+                      : 'text-blue-100/75 hover:text-white'
+                  }`}
+                >
+                  {tab}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        </section>
 
         {!selectedCategory ? (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5">
@@ -151,29 +238,48 @@ export function CategoriesPage() {
               <button
                 key={category.id}
                 type="button"
-                onClick={() => void handleCategoryClick(category.query, { id: category.id, name: category.name })}
-                className="group glass-surface rounded-2xl p-5 flex flex-col items-center justify-center gap-3 min-h-[120px] interactive-lift text-center"
+                onClick={() => void handleCategoryClick(category)}
+                className="group relative overflow-hidden glass-surface rounded-2xl p-5 flex flex-col items-center justify-center gap-3 min-h-[124px] interactive-lift text-center"
               >
-                <category.icon className="w-7 h-7 text-blue-200/85 group-hover:text-white transition-colors" />
-                <span className="text-sm font-semibold text-white whitespace-nowrap">{category.name}</span>
+                {!isLightNetworkArtworkMode() && (
+                  <OptimizedArtwork
+                    art={category.art}
+                    treatment={category.treatment || 'default'}
+                    className="absolute inset-0 w-full h-full opacity-35 group-hover:opacity-50 transition-opacity duration-200 pointer-events-none"
+                    imgClassName="transition-transform duration-300 group-hover:scale-105"
+                  />
+                )}
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#040914]/92 via-[#071128]/72 to-[#0b1838]/58" />
+                <category.icon className="relative z-[1] w-7 h-7 text-blue-200/90 group-hover:text-white transition-colors" />
+                <span className="relative z-[1] text-sm font-semibold text-white whitespace-nowrap">
+                  {category.name}
+                </span>
               </button>
             ))}
           </div>
         ) : loading ? (
           <VideoGridSkeleton count={8} />
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-            {videos.map((video) => (
-              <VideoCard
-                key={video.id}
-                video={video}
-                onPlay={(v) => playVideo(v, videos)}
-                onFavorite={handleFavorite}
-                isFavorite={isFavorite(video.id)}
-                onAddToPlaylist={(v) => setSelectedVideoForPlaylist(v)}
-              />
-            ))}
-          </div>
+          <section className="relative overflow-hidden rounded-3xl border border-blue-200/16 bg-[#071026]/55 p-4 sm:p-6">
+            <SectionBackdrop
+              art={selectedCategory.art}
+              treatment={selectedCategory.treatment}
+              imageOpacityClass="opacity-[0.22]"
+              scrimClassName="bg-gradient-to-br from-[#050b1b]/92 via-[#07112a]/80 to-[#050b1c]/90"
+            />
+            <div className="relative z-[1] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+              {videos.map((video) => (
+                <VideoCard
+                  key={video.id}
+                  video={video}
+                  onPlay={(v) => playVideo(v, videos)}
+                  onFavorite={handleFavorite}
+                  isFavorite={isFavorite(video.id)}
+                  onAddToPlaylist={(v) => setSelectedVideoForPlaylist(v)}
+                />
+              ))}
+            </div>
+          </section>
         )}
 
         <PlaylistPickerModal

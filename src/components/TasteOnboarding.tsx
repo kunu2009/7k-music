@@ -13,6 +13,7 @@ import {
 import { DiscoverArtist, DiscoverSong, TasteProfile } from '@/types';
 import { applySeedSelection, discoverApi, normalizeTextKey } from '@/utils/personalization';
 import { useAuthSync } from '@/context/AuthSyncContext';
+import { OptimizedArtwork } from '@/components/OptimizedArtwork';
 
 const GENRE_FILTERS = [
   'All',
@@ -295,8 +296,14 @@ export const TasteOnboarding: React.FC<TasteOnboardingProps> = ({
       className="fixed inset-0 z-[70] bg-[#040813]/95 backdrop-blur-md flex flex-col overflow-hidden"
     >
       {/* Top Bar */}
-      <header className="shrink-0 border-b border-blue-200/12 bg-[#070d1f]/85 px-4 sm:px-8 py-4 safe-pad-top">
-        <div className="max-w-6xl mx-auto flex items-start sm:items-center justify-between gap-4">
+      <header className="relative overflow-hidden shrink-0 border-b border-blue-200/12 bg-[#070d1f]/90 px-4 sm:px-8 py-4 safe-pad-top">
+        <OptimizedArtwork
+          art="cobaltHalftone"
+          priority
+          className="pointer-events-none absolute inset-y-0 right-0 w-1/2 opacity-20"
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#070d1f] via-[#070d1f]/88 to-[#070d1f]/65" />
+        <div className="relative z-[1] max-w-6xl mx-auto flex items-start sm:items-center justify-between gap-4">
           <div className="min-w-0">
             <div className="flex items-center gap-2 text-blue-200 text-xs font-semibold uppercase tracking-wider mb-1">
               <Sparkles className="w-3.5 h-3.5" />
@@ -321,7 +328,7 @@ export const TasteOnboarding: React.FC<TasteOnboardingProps> = ({
         </div>
 
         {/* Live Artist / Song Search + Genre Pills */}
-        <div className="max-w-6xl mx-auto mt-4 space-y-3">
+        <div className="relative z-[1] max-w-6xl mx-auto mt-4 space-y-3">
           <div className="relative">
             <Search className="w-4 h-4 text-blue-200/60 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -358,7 +365,7 @@ export const TasteOnboarding: React.FC<TasteOnboardingProps> = ({
       </header>
 
       {/* Scrollable Endless Discovery Canvas */}
-      <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-5">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-8 py-5">
         <div className="max-w-6xl mx-auto space-y-7 pb-6">
           {/* Dynamic ripple status */}
           {(expandingMessage || loadingCatalog) && (

@@ -74,6 +74,20 @@ export default defineConfig({
             },
           },
           {
+            urlPattern: /^.*\/art\/.*\.webp$/i,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'editorial-artwork-cache',
+              expiration: {
+                maxEntries: 20,
+                maxAgeSeconds: 60 * 60 * 24 * 30,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+          {
             urlPattern: /^https:\/\/i\.ytimg\.com\/.*/i,
             handler: 'CacheFirst',
             options: {
@@ -105,7 +119,8 @@ export default defineConfig({
       },
       devOptions: {
         enabled: true,
-        type: 'module',
+        type: 'classic',
+        navigateFallbackAllowlist: [/^$/],
       },
     }),
   ],

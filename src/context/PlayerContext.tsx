@@ -51,6 +51,8 @@ interface PlayerContextType {
   clearUpcomingQueue: () => void;
   startRadioFromTrack: (video: YouTubeVideo) => Promise<void>;
   playPause: () => void;
+  playDirect: () => void;
+  pauseDirect: () => void;
   next: () => void;
   previous: () => void;
   seekTo: (time: number) => void;
@@ -102,13 +104,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [radioLoading, setRadioLoading] = useState(false);
   const [isQueueOpen, setIsQueueOpen] = useState(false);
 
-  const pendingVideoRef = useRef<YouTubeVideo | null>(null);
-  const pendingSeekTimeRef = useRef<number>(0);
+  const pendingResumeRef = useRef<{ video: YouTubeVideo; seekTime: number } | null>(null);
   const hasRestoredStateRef = useRef(false);
   const trackStartTsRef = useRef<number>(0);
   const unrecordedSecondsRef = useRef<number>(0);
   const activeVideoRef = useRef<YouTubeVideo | null>(null);
   const radioRequestLockRef = useRef<boolean>(false);
+  const lastPersistTsRef = useRef<number>(0);
+  const currentTimeRef = useRef<number>(0);
 
   useEffect(() => {
     activeVideoRef.current = currentVideo;
@@ -157,11 +160,15 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     initializePlayer,
     play,
     pause,
+    togglePlayPause,
     loadVideo,
     seekTo: playerSeekTo,
     setPlaybackRate,
     toggleMute: playerToggleMute,
   } = useYouTubePlayer({
+    onMuteSync: (muted) => {
+      setIsMuted(muted);
+    },
     onVideoEnd: () => {
       commitTransitionSignals(activeVideoRef.current, duration, true);
 
@@ -192,7 +199,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     },
   });
 
-  // Silent listening ledger accumulator (1 tick per playing second, flushed every 25s without re-renders)
+  useEffect(() => {
+    currentTimeRef.current = currentTime;
+  }, [currentTime]);
+
+  // Silent listening ledger accumulator
   useEffect(() => {
     if (!isPlaying || !currentVideo) return;
 
@@ -215,7 +226,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [flushListeningAccumulator]);
 
-  // Sleep timer countdown loop (runs only while countdown active)
+  // Sleep timer countdown loop
   useEffect(() => {
     if (sleepRemainingSeconds === null) return;
     if (sleepRemainingSeconds <= 0) {
@@ -264,13 +275,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [status, playerNotice]);
 
-  useEffect(() => {
-    if (!apiReady || !isReady || !pendingVideoRef.current) return;
-    const videoToPlay = pendingVideoRef.current;
-    pendingVideoRef.current = null;
-    loadVideo(videoToPlay, true);
-  }, [apiReady, isReady, loadVideo]);
-
+  // Restore saved session cleanly on mount
   useEffect(() => {
     if (hasRestoredStateRef.current) return;
 
@@ -285,13 +290,17 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setQueue(Array.isArray(persisted.queue) ? persisted.queue : []);
       setCurrentIndex(typeof persisted.currentIndex === 'number' ? persisted.currentIndex : 0);
       setCurrentVideo(persisted.currentVideo || null);
-      if (persisted.currentVideo) {
-        ensureApiLoaded();
-      }
       setRepeat(persisted.repeat || 'off');
       setShuffle(!!persisted.shuffle);
       setIsMuted(!!persisted.isMuted);
-      pendingSeekTimeRef.current = typeof persisted.currentTime === 'number' ? persisted.currentTime : 0;
+
+      if (persisted.currentVideo) {
+        pendingResumeRef.current = {
+          video: persisted.currentVideo,
+          seekTime: typeof persisted.currentTime === 'number' ? persisted.currentTime : 0,
+        };
+        ensureApiLoaded();
+      }
     } catch (error) {
       console.error('Failed to restore player state:', error);
     } finally {
@@ -299,44 +308,61 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [ensureApiLoaded]);
 
+  // Cue restored track ONCE when player becomes ready (never overwrites user-started playback)
   useEffect(() => {
-    if (!apiReady || !isReady || !currentVideo) return;
-    const seekTime = pendingSeekTimeRef.current;
-    if (seekTime <= 0) return;
+    if (!apiReady || !isReady || !pendingResumeRef.current) return;
+    const pending = pendingResumeRef.current;
+    pendingResumeRef.current = null;
+    loadVideo(pending.video, false, pending.seekTime > 1 ? pending.seekTime : undefined);
+  }, [apiReady, isReady, loadVideo]);
 
-    loadVideo(currentVideo, false);
-    const timer = window.setTimeout(() => {
-      playerSeekTo(seekTime);
-      pendingSeekTimeRef.current = 0;
-    }, 400);
+  const persistSnapshot = useCallback(
+    (force = false) => {
+      if (!hasRestoredStateRef.current) return;
+      const now = Date.now();
+      if (!force && now - lastPersistTsRef.current < 4500) return;
+      lastPersistTsRef.current = now;
 
-    return () => window.clearTimeout(timer);
-  }, [apiReady, isReady, currentVideo, loadVideo, playerSeekTo]);
+      const persisted: PersistedPlayerState = {
+        currentVideo,
+        queue,
+        currentIndex,
+        currentTime: currentTimeRef.current,
+        repeat,
+        shuffle,
+        isMuted,
+      };
+
+      try {
+        localStorage.setItem(PLAYER_PERSISTENCE_KEY, JSON.stringify(persisted));
+      } catch {
+        // ignore quota errors
+      }
+    },
+    [currentVideo, queue, currentIndex, repeat, shuffle, isMuted]
+  );
+
+  // Persist immediately when structure or play/pause changes
+  useEffect(() => {
+    persistSnapshot(true);
+  }, [currentVideo, queue, currentIndex, repeat, shuffle, isMuted, isPlaying, persistSnapshot]);
+
+  // Throttled progress persistence while playing
+  useEffect(() => {
+    if (!isPlaying) return;
+    persistSnapshot(false);
+  }, [currentTime, isPlaying, persistSnapshot]);
 
   useEffect(() => {
-    if (!hasRestoredStateRef.current) return;
-
-    const persisted: PersistedPlayerState = {
-      currentVideo,
-      queue,
-      currentIndex,
-      currentTime,
-      repeat,
-      shuffle,
-      isMuted,
-    };
-
-    try {
-      localStorage.setItem(PLAYER_PERSISTENCE_KEY, JSON.stringify(persisted));
-    } catch {
-      // ignore quota errors
-    }
-  }, [currentVideo, queue, currentIndex, currentTime, repeat, shuffle, isMuted]);
+    const onUnload = () => persistSnapshot(true);
+    window.addEventListener('beforeunload', onUnload);
+    return () => window.removeEventListener('beforeunload', onUnload);
+  }, [persistSnapshot]);
 
   useEffect(() => {
     const handleReconnect = () => {
       if (!currentVideo || !apiReady || !isReady) return;
-      if (status === 'error' || status === 'buffering' || status === 'paused') {
+      if (status === 'error') {
         loadVideo(currentVideo, true);
       }
     };
@@ -354,28 +380,25 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const activateTrack = useCallback(
     (video: YouTubeVideo, skippedFromPrevious = false) => {
+      // Cancel any pending restored-cue so it can never override explicit track start
+      pendingResumeRef.current = null;
+
       if (skippedFromPrevious && activeVideoRef.current && activeVideoRef.current.id !== video.id) {
         commitTransitionSignals(activeVideoRef.current, duration, false);
       } else {
         flushListeningAccumulator();
       }
 
-      ensureApiLoaded();
       trackStartTsRef.current = Date.now();
       unrecordedSecondsRef.current = 0;
       setCurrentVideo(video);
-
-      if (!apiReady || !isReady) {
-        pendingVideoRef.current = video;
-      } else {
-        loadVideo(video, true);
-      }
+      loadVideo(video, true);
 
       recordTrackSignal(video, 'play');
       recordListeningProgress(video, 0, { isTrackStart: true });
       storage.addToRecentlyPlayed(video).catch(console.error);
     },
-    [apiReady, isReady, duration, ensureApiLoaded, loadVideo, commitTransitionSignals, flushListeningAccumulator]
+    [duration, loadVideo, commitTransitionSignals, flushListeningAccumulator]
   );
 
   const playVideo = useCallback(
@@ -578,14 +601,20 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [currentVideo]);
 
   const playPause = useCallback(() => {
-    ensureApiLoaded();
-    if (!apiReady) return;
-    if (isPlaying) {
-      pause();
-    } else {
-      play();
-    }
-  }, [ensureApiLoaded, apiReady, isPlaying, pause, play]);
+    const resumeOffset = pendingResumeRef.current?.seekTime;
+    pendingResumeRef.current = null;
+    togglePlayPause(currentVideo?.id, resumeOffset && resumeOffset > 1 ? resumeOffset : undefined);
+  }, [togglePlayPause, currentVideo?.id]);
+
+  const playDirect = useCallback(() => {
+    const resumeOffset = pendingResumeRef.current?.seekTime;
+    pendingResumeRef.current = null;
+    play(currentVideo?.id, resumeOffset && resumeOffset > 1 ? resumeOffset : undefined);
+  }, [play, currentVideo?.id]);
+
+  const pauseDirect = useCallback(() => {
+    pause();
+  }, [pause]);
 
   const seekTo = useCallback(
     (time: number) => {
@@ -696,6 +725,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     clearUpcomingQueue,
     startRadioFromTrack,
     playPause,
+    playDirect,
+    pauseDirect,
     next,
     previous,
     seekTo,

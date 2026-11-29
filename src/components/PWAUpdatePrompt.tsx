@@ -15,6 +15,8 @@ export function PWAUpdatePrompt() {
     }
 
     let active = true;
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloaded = false;
 
     const notifyIfWaiting = (nextRegistration: ServiceWorkerRegistrationWithWaiting | null) => {
       if (!active || !nextRegistration) return;
@@ -51,6 +53,10 @@ export function PWAUpdatePrompt() {
     });
 
     const handleControllerChange = () => {
+      if (import.meta.env.DEV || !hadController || reloaded) {
+        return;
+      }
+      reloaded = true;
       window.location.reload();
     };
 

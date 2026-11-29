@@ -22,6 +22,7 @@ import { usePWAInstall } from '@/hooks/usePWAInstall';
 import { WrappedModal } from '@/components/WrappedModal';
 import { WrappedReport } from '@/types';
 import { getAllHistoricalWrappedReports } from '@/utils/wrappedStats';
+import { SectionBackdrop } from '@/components/SectionBackdrop';
 
 type Quality = 'auto' | 'small' | 'medium' | 'large' | 'hd720';
 
@@ -92,6 +93,7 @@ export const SettingsPage: React.FC = () => {
   const handleDataSaverToggle = (checked: boolean) => {
     setDataSaver(checked);
     localStorage.setItem('player.dataSaver', checked ? 'true' : 'false');
+    window.dispatchEvent(new Event('7k-settings-updated'));
     flashSaved();
   };
 
@@ -117,8 +119,13 @@ export const SettingsPage: React.FC = () => {
         </div>
 
         {/* Optional Google Cloud Sync */}
-        <section className="glass-surface rounded-2xl p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2">
+        <section className="relative overflow-hidden glass-surface rounded-3xl p-5 space-y-4">
+          <SectionBackdrop
+            art="denimStars"
+            imageOpacityClass="opacity-[0.22]"
+            scrimClassName="bg-gradient-to-r from-[#050b1b]/95 via-[#07122c]/82 to-[#07122d]/86"
+          />
+          <div className="relative z-[1] flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Cloud className="w-4 h-4 text-blue-200" />
               <h2 className="text-sm font-semibold text-white">Account & Low-Quota Sync</h2>
@@ -128,6 +135,7 @@ export const SettingsPage: React.FC = () => {
             </span>
           </div>
 
+          <div className="relative z-[1]">
           {user ? (
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-blue-200/15 bg-white/5 p-3.5">
               <div className="flex items-center gap-3 min-w-0">
@@ -185,6 +193,7 @@ export const SettingsPage: React.FC = () => {
               </button>
             </div>
           )}
+          </div>
         </section>
 
         {/* Navigation Layout Switcher */}
@@ -273,8 +282,13 @@ export const SettingsPage: React.FC = () => {
         </section>
 
         {/* Listening Wrapped Schedule & Unlocked Stories */}
-        <section className="glass-surface rounded-2xl p-5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
+        <section className="relative overflow-hidden glass-surface rounded-3xl p-5 space-y-3">
+          <SectionBackdrop
+            art="cobaltHalftone"
+            imageOpacityClass="opacity-[0.22]"
+            scrimClassName="bg-gradient-to-r from-[#071026]/95 via-[#0b132b]/84 to-[#08132d]/76"
+          />
+          <div className="relative z-[1] flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-cyan-300" />
               <h2 className="text-sm font-semibold text-white">Monthly & Yearly Wrapped</h2>
@@ -290,6 +304,7 @@ export const SettingsPage: React.FC = () => {
             )}
           </div>
 
+          <div className="relative z-[1]">
           {unlockedReports.length > 0 ? (
             <div className="space-y-2">
               {unlockedReports.map((rep) => (
@@ -315,6 +330,7 @@ export const SettingsPage: React.FC = () => {
               Wrapped stories unlock automatically at month-end and year-end.
             </p>
           )}
+          </div>
         </section>
 
         {/* App, Downloads & Legal */}

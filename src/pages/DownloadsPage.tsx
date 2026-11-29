@@ -7,6 +7,7 @@ import {
   AndroidAbi,
   detectPreferredAndroidAbi,
 } from '@/utils/androidDownloads';
+import { SectionBackdrop } from '@/components/SectionBackdrop';
 
 export const DownloadsPage: React.FC = () => {
   const [showHelp, setShowHelp] = useState(false);
@@ -50,13 +51,19 @@ export const DownloadsPage: React.FC = () => {
           </button>
         </div>
 
-        <div className="glass-surface rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-1">
+        <section className="relative overflow-hidden glass-surface rounded-3xl p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 border border-blue-200/18">
+          <SectionBackdrop
+            art="cobaltHalftone"
+            priority
+            imageOpacityClass="opacity-[0.28]"
+            scrimClassName="bg-gradient-to-r from-[#050b1b]/95 via-[#07122c]/82 to-[#07122d]/72"
+          />
+          <div className="relative z-[1] space-y-1">
             <div className="flex items-center gap-2 text-white font-semibold">
               <Smartphone className="w-4 h-4 text-blue-200" />
               <span>Recommended: {recommendedApk.label}</span>
             </div>
-            <p className="text-xs text-blue-100/65 tabular-nums">
+            <p className="text-xs text-blue-100/72 tabular-nums">
               {ANDROID_RELEASE_META.versionLabel} · {ANDROID_RELEASE_META.buildLabel} · {recommendedApk.sizeLabel}
             </p>
           </div>
@@ -64,12 +71,12 @@ export const DownloadsPage: React.FC = () => {
           <a
             href={recommendedApk.href}
             download
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs font-semibold transition-colors whitespace-nowrap"
+            className="relative z-[1] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs font-semibold transition-colors whitespace-nowrap"
           >
             <Download className="w-4 h-4" />
             <span>Download APK</span>
           </a>
-        </div>
+        </section>
 
         {showHelp && (
           <div className="glass-surface rounded-2xl p-4 text-xs text-blue-100/75 space-y-1.5">
