@@ -2,5 +2,10 @@
     <string name="app_name">7K Music</string>
     <string name="notification_channel_name">Now Playing</string>
     <string name="notification_channel_desc">Playback controls and background audio focus for 7K Music</string>
-    <string name="widget_description">Spinning vinyl player displaying your active track and quick playback controls</string>
+    <string name="widget_card_label">7K Vinyl Card (4x2)</string>
+    <string name="widget_circle_label">7K Circle Vinyl (2x2)</string>
+    <string name="widget_minibar_label">7K Mini Bar (4x1)</string>
+    <string name="widget_description">Full cover-tinted card with spinning vinyl turntable, progress bar, and media controls</string>
+    <string name="widget_circle_description">Floating circular vinyl record disc only with tonearm and center play button</string>
+    <string name="widget_minibar_description">Compact single-row bar with mini spinning vinyl disc and quick transport controls</string>
 </resources>

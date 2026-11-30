@@ -39,13 +39,37 @@
         <receiver
             android:name=".MusicWidgetProvider"
             android:exported="true"
-            android:label="@string/app_name">
+            android:label="@string/widget_card_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/music_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".CircleVinylWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_circle_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/circle_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".MiniBarWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_minibar_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/minibar_widget_info" />
         </receiver>
 
     </application>

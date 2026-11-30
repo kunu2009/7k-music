@@ -17,12 +17,16 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.animation.LinearInterpolator
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -67,6 +71,8 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: BackgroundAwareWebView
     private lateinit var splashOverlay: FrameLayout
+    private lateinit var errorOverlay: FrameLayout
+    private lateinit var errorTextView: TextView
     private var logoSpinAnimator: ObjectAnimator? = null
 
     @Volatile
@@ -109,12 +115,41 @@ class MainActivity : AppCompatActivity() {
             settings.useWideViewPort = true
             settings.loadWithOverviewMode = true
             settings.allowFileAccess = false
+            // Strip "; wv" token so YouTube IFrame & OAuth treat WebView cleanly like mobile Chrome
+            settings.userAgentString = settings.userAgentString.replace("; wv)", ")")
+
+            CookieManager.getInstance().setAcceptCookie(true)
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
 
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     dismissSplashOverlay()
+                }
+
+                override fun onReceivedHttpError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    errorResponse: WebResourceResponse?
+                ) {
+                    super.onReceivedHttpError(view, request, errorResponse)
+                    val status = errorResponse?.statusCode ?: 0
+                    if (request?.isForMainFrame == true && status >= 400) {
+                        showErrorOverlay("Server returned HTTP $status for ${request.url}")
+                    }
+                }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?
+                ) {
+                    super.onReceivedError(view, request, error)
+                    if (request?.isForMainFrame == true) {
+                        val desc = error?.description?.toString() ?: "Unable to connect"
+                        showErrorOverlay("Connection error: $desc")
+                    }
                 }
 
                 override fun shouldOverrideUrlLoading(
@@ -126,8 +161,10 @@ class MainActivity : AppCompatActivity() {
                     val appHost = Uri.parse(BuildConfig.APP_URL).host ?: ""
                     val isInternalOrMedia =
                         host == appHost ||
+                            host.endsWith(".vercel.app") ||
                             host.endsWith("youtube.com") ||
                             host.endsWith("youtu.be") ||
+                            host.endsWith("ytimg.com") ||
                             host.endsWith("google.com") ||
                             host.endsWith("firebaseapp.com")
 
@@ -144,9 +181,17 @@ class MainActivity : AppCompatActivity() {
         }
 
         splashOverlay = createSplashOverlay()
+        errorOverlay = createErrorOverlay()
 
         rootContainer.addView(
             webView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        rootContainer.addView(
+            errorOverlay,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -163,7 +208,6 @@ class MainActivity : AppCompatActivity() {
         setContentView(rootContainer)
         webView.loadUrl(BuildConfig.APP_URL)
 
-        // Failsafe dismissal if remote assets load slowly
         splashOverlay.postDelayed({ dismissSplashOverlay() }, 4500L)
 
         ContextCompat.registerReceiver(
@@ -286,6 +330,75 @@ class MainActivity : AppCompatActivity() {
         )
         overlay.addView(column, centerParams)
         return overlay
+    }
+
+    private fun createErrorOverlay(): FrameLayout {
+        val density = resources.displayMetrics.density
+        val overlay = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#050915"))
+            visibility = View.GONE
+            isClickable = true
+        }
+
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            val pad = (28 * density).toInt()
+            setPadding(pad, pad, pad, pad)
+        }
+
+        val heading = TextView(this).apply {
+            text = "Could Not Reach 7K Music"
+            setTextColor(Color.WHITE)
+            textSize = 18f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+        }
+
+        errorTextView = TextView(this).apply {
+            text = "Check your internet connection and tap retry."
+            setTextColor(Color.parseColor("#BFDBFE"))
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setPadding(0, (10 * density).toInt(), 0, (20 * density).toInt())
+        }
+
+        val retryBtn = Button(this).apply {
+            text = "Reload 7K Music"
+            setTextColor(Color.parseColor("#050915"))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 14 * density
+                setColor(Color.parseColor("#DBEAFE"))
+            }
+            val hPad = (22 * density).toInt()
+            val vPad = (10 * density).toInt()
+            setPadding(hPad, vPad, hPad, vPad)
+            setOnClickListener {
+                errorOverlay.visibility = View.GONE
+                webView.loadUrl(BuildConfig.APP_URL)
+            }
+        }
+
+        column.addView(heading)
+        column.addView(errorTextView)
+        column.addView(retryBtn)
+
+        overlay.addView(
+            column,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+        )
+        return overlay
+    }
+
+    private fun showErrorOverlay(message: String) {
+        dismissSplashOverlay()
+        errorTextView.text = message
+        errorOverlay.visibility = View.VISIBLE
     }
 
     private fun dismissSplashOverlay() {

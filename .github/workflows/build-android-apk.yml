@@ -82,8 +82,8 @@ jobs:
           BUILT_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
           cat > public/apk/release.json <<EOF
           {
-            "version": "2.1.0",
-            "versionCode": 3,
+            "version": "2.2.0",
+            "versionCode": 4,
             "fileName": "7k-music-android.apk",
             "sizeBytes": $SIZE_BYTES,
             "builtAt": "$BUILT_AT",
@@ -105,11 +105,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="android-v2.1.0-${GITHUB_RUN_NUMBER}"
+          TAG="android-v2.2.0-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" \
             public/apk/7k-music-android.apk \
-            --title "7K Music Android APK (v2.1.0 #${GITHUB_RUN_NUMBER})" \
-            --notes "Signed installable Android APK with native foreground audio focus, wake lock, and lockscreen vinyl player controls." \
+            --title "7K Music Android APK (v2.2.0 #${GITHUB_RUN_NUMBER})" \
+            --notes "Signed installable Android APK pointing to 7kmusic.vercel.app with Card, Circle Vinyl, and Mini Bar home screen widgets + lockscreen vinyl audio focus." \
             --latest
 
       - name: Upload APK Workflow Artifact

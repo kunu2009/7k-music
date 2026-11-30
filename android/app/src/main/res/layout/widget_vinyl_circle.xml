@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/circle_widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="4dp">
+
+    <!-- Pure floating vinyl record with subtle aura (no rectangular box) -->
+    <ImageView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:src="@drawable/vinyl_circle_aura" />
+
+    <ImageView
+        android:id="@+id/circle_widget_disc"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_gravity="center"
+        android:layout_margin="8dp"
+        android:contentDescription="@string/app_name"
+        android:scaleType="fitCenter"
+        android:src="@mipmap/ic_launcher_round" />
+
+    <ProgressBar
+        android:id="@+id/circle_widget_spin_ring"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_gravity="center"
+        android:layout_margin="5dp"
+        android:indeterminate="true"
+        android:indeterminateDrawable="@drawable/vinyl_spin_ring"
+        android:indeterminateDuration="6500"
+        android:visibility="gone" />
+
+    <ImageView
+        android:id="@+id/circle_widget_tonearm"
+        android:layout_width="36dp"
+        android:layout_height="62dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="2dp"
+        android:layout_marginEnd="2dp"
+        android:contentDescription="@null"
+        android:src="@drawable/ic_tonearm_paused" />
+
+    <!-- Center Play/Pause floating button right on the spindle -->
+    <ImageButton
+        android:id="@+id/circle_widget_play_btn"
+        android:layout_width="42dp"
+        android:layout_height="42dp"
+        android:layout_gravity="center"
+        android:background="@drawable/widget_play_btn_bg"
+        android:contentDescription="Play or pause"
+        android:padding="10dp"
+        android:scaleType="fitCenter"
+        android:src="@android:drawable/ic_media_play"
+        android:tint="#050B1B" />
+
+    <!-- Compact floating track title pill along bottom edge -->
+    <TextView
+        android:id="@+id/circle_widget_title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="2dp"
+        android:background="@drawable/circle_title_chip_bg"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:maxWidth="148dp"
+        android:paddingStart="10dp"
+        android:paddingTop="3dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="3dp"
+        android:text="7K Vinyl"
+        android:textColor="#FFFFFF"
+        android:textSize="10sp"
+        android:textStyle="bold" />
+
+</FrameLayout>

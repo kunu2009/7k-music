@@ -148,6 +148,38 @@ object VinylArtworkRenderer {
         return output
     }
 
+    fun renderMiniBarBackdrop(accentColor: Int, width: Int = 680, height: Int = 148): Bitmap {
+        val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val rect = RectF(2f, 2f, width - 2f, height - 2f)
+        val corner = height / 2f
+
+        val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f,
+                0f,
+                width.toFloat(),
+                0f,
+                intArrayOf(
+                    Color.argb(235, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)),
+                    Color.parseColor("#EB09132B"),
+                    Color.parseColor("#F4040712")
+                ),
+                floatArrayOf(0f, 0.42f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRoundRect(rect, corner, corner, basePaint)
+
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.5f
+            color = Color.argb(76, 186, 230, 253)
+        }
+        canvas.drawRoundRect(rect, corner, corner, borderPaint)
+        return output
+    }
+
     private fun drawVinylDiscOnCanvas(
         canvas: Canvas,
         source: Bitmap,

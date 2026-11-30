@@ -1,9 +1,12 @@
 # 7K Music Native Android Wrapper
 
-Lightweight Kotlin Android shell designed to deliver reliable **background audio focus**, **lockscreen vinyl disc playback**, and **screen-off continuity** for 7K Music.
+Lightweight Kotlin Android shell pointing to `https://7kmusic.vercel.app`, built to deliver reliable **background audio focus**, **lockscreen vinyl disc playback**, and **screen-off continuity** for 7K Music.
 
 ## Native Capabilities
-- **Home Screen Rotating Vinyl Widget (`MusicWidgetProvider`)**: Add the 4×2 resizable 7K Music widget directly to your Android home screen — displays the live grooved vinyl disc with spinning sheen ring, engaged gold tonearm while playing, dynamic song-cover tinted backdrop, progress bar, and Prev / Play-Pause / Next buttons.
+- **3 Home Screen Vinyl Widgets**:
+  1. **7K Vinyl Card (4×2)** (`MusicWidgetProvider`): Full cover-tinted glass card with grooved spinning vinyl disc, gold tonearm, track info, progress bar, and Prev / Play-Pause / Next controls.
+  2. **7K Circle Vinyl (2×2)** (`CircleVinylWidgetProvider`): Pure floating circular vinyl record with spinning sheen ring, tonearm, and center spindle play/pause button (no rectangular box).
+  3. **7K Mini Bar (4×1)** (`MiniBarWidgetProvider`): Compact pill dock with spinning vinyl disc, track title, and transport controls.
 - **Lockscreen Vinyl Disc & Dynamic Colorization**: `MediaPlaybackService` renders a 512×512 grooved vinyl record around each track cover, extracts its dominant color accent, and applies dynamic notification colorization on the Android lockscreen player.
 - **Midnight Cobalt Native Chrome & Splash**: Dark system bars (`#050915`) and a spinning 7K vinyl startup overlay prevent any white flash while launching.
 - **`MediaPlaybackService` (Foreground Service)**: Acquires `AudioFocusRequest` (`AUDIOFOCUS_GAIN`) and `PARTIAL_WAKE_LOCK` while streaming.

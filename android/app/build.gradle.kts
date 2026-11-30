@@ -11,14 +11,16 @@ android {
         applicationId = "com.music7k.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "2.1.0"
+        versionCode = 4
+        versionName = "2.2.0"
 
-        // Point this to your deployed 7K Music production HTTPS URL
+        val configuredAppUrl = System.getenv("ANDROID_APP_URL")?.takeIf { it.isNotBlank() }
+            ?: "https://7kmusic.vercel.app"
+
         buildConfigField(
             "String",
             "APP_URL",
-            "\"https://ais-pre-xxveik6tikhnxfbhzqvxx7-105558126437.asia-southeast1.run.app\""
+            "\"$configuredAppUrl\""
         )
     }
 

@@ -72,6 +72,7 @@ export const DownloadsPage: React.FC = () => {
   const { currentVideo } = usePlayer();
   const [apkStatus, setApkStatus] = useState<ApkStatusResponse | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
+  const [widgetStyle, setWidgetStyle] = useState<'card' | 'circle' | 'minibar'>('card');
   const [repoInput, setRepoInput] = useState(() => {
     try {
       return localStorage.getItem(GITHUB_REPO_STORAGE_KEY) || '';
@@ -241,69 +242,141 @@ export const DownloadsPage: React.FC = () => {
           </form>
         </section>
 
-        {/* Native Home Screen Widget & Lockscreen Vinyl Preview */}
+        {/* Native Home Screen Widget Styles & Lockscreen Vinyl Preview */}
         <section className="glass-surface rounded-3xl p-5 sm:p-6 border border-blue-200/15 grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
           <div className="space-y-3">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-blue-200">
               <BatteryCharging className="w-4 h-4" />
-              <span>Home Screen Widget &amp; Lockscreen Vinyl</span>
+              <span>3 Home Screen Widget Styles</span>
             </div>
             <h2 className="text-lg sm:text-xl font-bold text-white">
-              Spinning Vinyl Widget on Your Home Screen &amp; Lockscreen
+              Choose Vinyl Card, Circle Vinyl Disc, or Mini Bar
             </h2>
             <p className="text-xs sm:text-sm text-blue-100/75 leading-relaxed">
-              Long-press your Android home screen &rarr; <strong className="text-white">Widgets &rarr; 7K Music</strong> to pin the resizable 4&times;2 turntable card. It displays the grooved vinyl record with spinning sheen ring, resting gold tonearm, cover-tinted glass aura, live progress bar, and instant Previous / Play-Pause / Next buttons — plus matching vinyl artwork on your lockscreen.
+              Long-press your Android home screen &rarr; <strong className="text-white">Widgets &rarr; 7K Music</strong> and pick from three styles synced live with background playback (connected directly to <strong className="text-white">7kmusic.vercel.app</strong>).
             </p>
+
+            <div className="flex flex-wrap gap-2 pt-1">
+              {(
+                [
+                  { id: 'card', label: 'Card (4×2)' },
+                  { id: 'circle', label: 'Circle Vinyl (2×2)' },
+                  { id: 'minibar', label: 'Mini Bar (4×1)' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setWidgetStyle(tab.id)}
+                  className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-medium transition-colors border ${
+                    widgetStyle === tab.id
+                      ? 'bg-blue-100 text-slate-950 border-blue-100'
+                      : 'bg-white/5 text-blue-100/80 border-blue-200/15 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          {/* Interactive preview of the actual Android Home Screen Vinyl Widget */}
-          <div className="rounded-2xl bg-gradient-to-br from-[#10214a] via-[#081127] to-[#040712] border border-blue-200/25 p-4 shadow-2xl space-y-3">
-            <div className="flex items-center justify-between text-[10px] tracking-wider uppercase text-blue-200/80 font-semibold">
-              <span>7K MUSIC · SPINNING</span>
-              <span>4×2 Home Widget</span>
-            </div>
+          <div className="flex items-center justify-center">
+            {widgetStyle === 'card' && (
+              <div className="w-full rounded-2xl bg-gradient-to-br from-[#10214a] via-[#081127] to-[#040712] border border-blue-200/25 p-4 shadow-2xl space-y-3">
+                <div className="flex items-center justify-between text-[10px] tracking-wider uppercase text-blue-200/80 font-semibold">
+                  <span>7K MUSIC · SPINNING</span>
+                  <span>4×2 Vinyl Card</span>
+                </div>
 
-            <div className="flex items-center gap-3.5">
-              {/* Spinning Vinyl Turntable + Tonearm mirroring widget_vinyl_player.xml */}
-              <div className="relative w-[78px] h-[78px] shrink-0 flex items-center justify-center">
-                <div className="w-[70px] h-[70px] rounded-full bg-gradient-to-br from-zinc-800 via-zinc-950 to-black border border-white/20 flex items-center justify-center shadow-lg animate-[spin_6s_linear_infinite]">
-                  <div className="w-10 h-10 rounded-full overflow-hidden border border-white/45 relative">
+                <div className="flex items-center gap-3.5">
+                  <div className="relative w-[78px] h-[78px] shrink-0 flex items-center justify-center">
+                    <div className="w-[70px] h-[70px] rounded-full bg-gradient-to-br from-zinc-800 via-zinc-950 to-black border border-white/20 flex items-center justify-center shadow-lg animate-[spin_6s_linear_infinite]">
+                      <div className="w-10 h-10 rounded-full overflow-hidden border border-white/45 relative">
+                        <img
+                          src={previewCover}
+                          alt={previewTitle}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="absolute w-2.5 h-2.5 rounded-full bg-blue-100 flex items-center justify-center">
+                        <div className="w-1 h-1 rounded-full bg-slate-950" />
+                      </div>
+                    </div>
+                    <div className="pointer-events-none absolute -top-0.5 right-0 flex flex-col items-end">
+                      <div className="w-3 h-3 rounded-full bg-amber-300 border border-slate-950 shadow" />
+                      <div className="w-0.5 h-8 bg-amber-200/90 origin-top rotate-[22deg] -mt-1 mr-1 rounded-full" />
+                    </div>
+                  </div>
+
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div>
+                      <p className="text-sm font-semibold text-white truncate">{previewTitle}</p>
+                      <p className="text-xs text-blue-100/75 truncate">{previewArtist}</p>
+                    </div>
+                    <div className="h-1 rounded-full bg-white/15 overflow-hidden">
+                      <div className="w-2/5 h-full rounded-full bg-blue-200" />
+                    </div>
+                    <div className="flex items-center gap-3 pt-1 text-blue-100">
+                      <SkipBack className="w-4 h-4 opacity-85" />
+                      <div className="w-8 h-8 rounded-full bg-blue-100 text-slate-950 flex items-center justify-center">
+                        <Pause className="w-4 h-4" />
+                      </div>
+                      <SkipForward className="w-4 h-4 opacity-85" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {widgetStyle === 'circle' && (
+              <div className="relative w-40 h-40 flex items-center justify-center">
+                <div className="absolute inset-0 rounded-full bg-blue-500/20 blur-xl" />
+                <div className="relative w-32 h-32 rounded-full bg-gradient-to-br from-zinc-800 via-zinc-950 to-black border border-white/25 flex items-center justify-center shadow-2xl animate-[spin_6s_linear_infinite]">
+                  <div className="w-[74px] h-[74px] rounded-full overflow-hidden border border-white/45 relative">
                     <img
                       src={previewCover}
                       alt={previewTitle}
                       className="w-full h-full object-cover"
                     />
                   </div>
-                  <div className="absolute w-2.5 h-2.5 rounded-full bg-blue-100 flex items-center justify-center">
-                    <div className="w-1 h-1 rounded-full bg-slate-950" />
-                  </div>
                 </div>
-                {/* Engaged SL-1200 Gold Tonearm Accent */}
-                <div className="pointer-events-none absolute -top-0.5 right-0 flex flex-col items-end">
-                  <div className="w-3 h-3 rounded-full bg-amber-300 border border-slate-950 shadow" />
-                  <div className="w-0.5 h-8 bg-amber-200/90 origin-top rotate-[22deg] -mt-1 mr-1 rounded-full" />
+                <div className="absolute w-9 h-9 rounded-full bg-blue-100 text-slate-950 flex items-center justify-center shadow-lg">
+                  <Pause className="w-4 h-4" />
+                </div>
+                <div className="pointer-events-none absolute top-2 right-3 flex flex-col items-end">
+                  <div className="w-3.5 h-3.5 rounded-full bg-amber-300 border border-slate-950 shadow" />
+                  <div className="w-0.5 h-10 bg-amber-200/90 origin-top rotate-[22deg] -mt-1 mr-1 rounded-full" />
+                </div>
+                <div className="absolute bottom-1 px-2.5 py-0.5 rounded-full bg-[#050a18]/90 border border-blue-200/25 max-w-[136px]">
+                  <p className="text-[10px] font-semibold text-white truncate">{previewTitle}</p>
                 </div>
               </div>
+            )}
 
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <div>
-                  <p className="text-sm font-semibold text-white truncate">{previewTitle}</p>
-                  <p className="text-xs text-blue-100/75 truncate">{previewArtist}</p>
+            {widgetStyle === 'minibar' && (
+              <div className="w-full rounded-full bg-gradient-to-r from-[#13295d] via-[#09132b] to-[#040712] border border-blue-200/25 px-3.5 py-2.5 shadow-2xl flex items-center gap-3">
+                <div className="w-11 h-11 rounded-full bg-gradient-to-br from-zinc-800 via-zinc-950 to-black border border-white/20 flex items-center justify-center shrink-0 animate-[spin_6s_linear_infinite]">
+                  <div className="w-6 h-6 rounded-full overflow-hidden border border-white/40">
+                    <img
+                      src={previewCover}
+                      alt={previewTitle}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
                 </div>
-
-                <div className="h-1 rounded-full bg-white/15 overflow-hidden">
-                  <div className="w-2/5 h-full rounded-full bg-blue-200" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold text-white truncate">{previewTitle}</p>
+                  <p className="text-[11px] text-blue-100/75 truncate">{previewArtist}</p>
                 </div>
-
-                <div className="flex items-center gap-3 pt-1 text-blue-100">
-                  <SkipBack className="w-4 h-4 opacity-85" />
+                <div className="flex items-center gap-1.5 text-blue-100 shrink-0">
+                  <SkipBack className="w-3.5 h-3.5 opacity-85" />
                   <div className="w-8 h-8 rounded-full bg-blue-100 text-slate-950 flex items-center justify-center">
-                    <Pause className="w-4 h-4" />
+                    <Pause className="w-3.5 h-3.5" />
                   </div>
-                  <SkipForward className="w-4 h-4 opacity-85" />
+                  <SkipForward className="w-3.5 h-3.5 opacity-85" />
                 </div>
               </div>
-            </div>
+            )}
           </div>
         </section>
 
