@@ -81,6 +81,159 @@ function parseClockDurationToIso(text?: string): string {
   return 'PT0S';
 }
 
+function isoDurationToSeconds(iso?: string): number {
+  if (!iso) return 0;
+  const match = iso.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
+  if (!match) return 0;
+  const h = parseInt(match[1] || '0', 10) || 0;
+  const m = parseInt(match[2] || '0', 10) || 0;
+  const s = parseInt(match[3] || '0', 10) || 0;
+  return h * 3600 + m * 60 + s;
+}
+
+const HARD_NON_SONG_PATTERNS: RegExp[] = [
+  /\bmashup\b/i,
+  /\bmash\s*up\b/i,
+  /\bmegamix\b/i,
+  /\bnon[-\s]?stop\b/i,
+  /\bjukebox\b/i,
+  /\bmedley\b/i,
+  /\bfull\s+album\b/i,
+  /\bplaylist\b/i,
+  /\btop\s+\d+\s*(songs?|hits|tracks)\b/i,
+  /\bcompilation\b/i,
+  /\b\d+\s*hours?\b/i,
+  /\b1\s*hr\b/i,
+  /\breaction\b/i,
+  /\breacting\b/i,
+  /\breview\b/i,
+  /\bexplained\b/i,
+  /\btutorial\b/i,
+  /\bhow\s+to\b/i,
+  /\bguitar\s+lesson\b/i,
+  /\bchords?\b/i,
+  /\bkaraoke\b/i,
+  /\bpodcast\b/i,
+  /\binterview\b/i,
+  /\bvlog\b/i,
+  /\bunboxing\b/i,
+  /\bgameplay\b/i,
+  /\btrailer\b/i,
+  /\bteaser\b/i,
+  /\bmaking\s+of\b/i,
+  /\bbehind\s+the\s+scenes\b/i,
+  /\bwhatsapp\s+status\b/i,
+  /\bstatus\s+video\b/i,
+  /#shorts?\b/i,
+  /\bslowed\b/i,
+  /\breverb\b/i,
+  /\bsped\s+up\b/i,
+  /\bspeed\s+up\b/i,
+  /\bnightcore\b/i,
+  /\b8d\s+audio\b/i,
+  /\bbass\s+boosted\b/i,
+  /\bfull\s+concert\b/i,
+  /\bfull\s+movie\b/i,
+];
+
+const SOFT_MIX_PATTERNS: RegExp[] = [
+  /\bmixtape\b/i,
+  /\bmix\b/i,
+  /\bbest\s+of\b/i,
+  /\blooped\b/i,
+  /\bsession\b/i,
+];
+
+function isProperSongCandidate(
+  video: NormalizedYouTubeVideo,
+  userQuery = '',
+  strict = true
+): boolean {
+  const lowerQuery = userQuery.toLowerCase();
+  const text = `${video.title} ${video.channelTitle}`.toLowerCase();
+  const seconds = isoDurationToSeconds(video.duration);
+
+  // Reject YouTube Shorts / snippets (< 65s) and long mixes/albums/podcasts (> 9m 30s)
+  if (seconds > 0 && (seconds < 65 || seconds > (strict ? 540 : 720))) {
+    return false;
+  }
+
+  for (const pattern of HARD_NON_SONG_PATTERNS) {
+    if (pattern.test(text)) {
+      // Allow only if the user explicitly searched for that specific term
+      const matched = text.match(pattern)?.[0]?.toLowerCase() || '';
+      if (!matched || !lowerQuery.includes(matched.trim())) {
+        return false;
+      }
+    }
+  }
+
+  if (strict) {
+    for (const pattern of SOFT_MIX_PATTERNS) {
+      if (pattern.test(text)) {
+        const matched = text.match(pattern)?.[0]?.toLowerCase() || '';
+        if (!matched || !lowerQuery.includes(matched.trim())) {
+          return false;
+        }
+      }
+    }
+  }
+
+  return true;
+}
+
+function scoreSongRelevance(video: NormalizedYouTubeVideo): number {
+  let score = 0;
+  const titleLower = video.title.toLowerCase();
+  const channelLower = video.channelTitle.toLowerCase();
+  const seconds = isoDurationToSeconds(video.duration);
+  const views = parseInt(video.viewCount || '0', 10) || 0;
+
+  if (/-\s*topic$/i.test(video.channelTitle)) score += 9;
+  if (/vevo/i.test(channelLower)) score += 7;
+  if (titleLower.includes('official audio') || titleLower.includes('official music video')) score += 5;
+  else if (titleLower.includes('official video') || titleLower.includes('lyric video')) score += 3;
+
+  if (seconds >= 110 && seconds <= 330) score += 4;
+  if (views >= 5_000_000) score += 4;
+  else if (views >= 500_000) score += 2;
+
+  if (/\b(cover|acoustic version|piano version|ringtone|parody)\b/i.test(titleLower)) {
+    score -= 5;
+  }
+
+  return score;
+}
+
+function filterAndRankProperSongs(
+  items: NormalizedYouTubeVideo[],
+  options: { query?: string; maxResults?: number } = {}
+): NormalizedYouTubeVideo[] {
+  const query = options.query || '';
+  const maxResults = options.maxResults || 20;
+
+  const deduped: NormalizedYouTubeVideo[] = [];
+  const seen = new Set<string>();
+  for (const item of items) {
+    if (!seen.has(item.id)) {
+      seen.add(item.id);
+      deduped.push(item);
+    }
+  }
+
+  let filtered = deduped.filter((v) => isProperSongCandidate(v, query, true));
+  if (filtered.length < Math.min(4, deduped.length)) {
+    filtered = deduped.filter((v) => isProperSongCandidate(v, query, false));
+  }
+
+  // Stable rank: prefer official audio/- Topic/VEVO/clean song lengths while preserving order ties
+  return filtered
+    .map((item, idx) => ({ item, idx, score: scoreSongRelevance(item) }))
+    .sort((a, b) => b.score - a.score || a.idx - b.idx)
+    .map((entry) => entry.item)
+    .slice(0, maxResults);
+}
+
 function parseViewCountToNumericString(text?: string): string {
   if (!text) return '0';
   const cleaned = text.replace(/views?/i, '').replace(/,/g, '').trim().toUpperCase();
@@ -431,6 +584,110 @@ function runDeduplicated(
   return promise;
 }
 
+interface ChartSeed {
+  title: string;
+  artist: string;
+}
+
+async function fetchChartSeeds(
+  regionCode = 'US',
+  count = 16,
+  source: 'top' | 'latest' = 'top'
+): Promise<ChartSeed[]> {
+  const cc = /^[a-zA-Z]{2}$/.test(regionCode) ? regionCode.toLowerCase() : 'us';
+
+  if (source === 'top') {
+    try {
+      const res = await fetch(`https://itunes.apple.com/${cc}/rss/topsongs/limit=${count}/json`, {
+        headers: BROWSER_HEADERS,
+      });
+      if (res.ok) {
+        const json = (await res.json()) as {
+          feed?: {
+            entry?: Array<{
+              'im:name'?: { label?: string };
+              'im:artist'?: { label?: string };
+            }>;
+          };
+        };
+        const entries = json.feed?.entry || [];
+        const seeds = entries
+          .map((e) => ({
+            title: e['im:name']?.label?.trim() || '',
+            artist: e['im:artist']?.label?.trim() || '',
+          }))
+          .filter((s) => s.title && s.artist);
+        if (seeds.length > 0) return seeds;
+      }
+    } catch {
+      // Fallback to Deezer global chart below
+    }
+  }
+
+  try {
+    const res = await fetch(`https://api.deezer.com/chart/0/tracks?limit=${count}`, {
+      headers: BROWSER_HEADERS,
+    });
+    if (res.ok) {
+      const json = (await res.json()) as {
+        data?: Array<{
+          title_short?: string;
+          title?: string;
+          artist?: { name?: string };
+        }>;
+      };
+      const items = (json.data || [])
+        .map((t) => ({
+          title: (t.title_short || t.title || '').trim(),
+          artist: (t.artist?.name || '').trim(),
+        }))
+        .filter((s) => s.title && s.artist);
+      if (items.length > 0) return items;
+    }
+  } catch {
+    // Fallback to clean song search
+  }
+
+  return [];
+}
+
+async function resolveChartSeedsToSongs(
+  seeds: ChartSeed[],
+  maxResults: number
+): Promise<NormalizedYouTubeVideo[]> {
+  const targetSeeds = seeds.slice(0, maxResults);
+  const resolved = await Promise.all(
+    targetSeeds.map(async (seed): Promise<NormalizedYouTubeVideo | null> => {
+      try {
+        const candidates = await scrapeYouTubeSearch(`${seed.title} ${seed.artist} official audio`, 6);
+        const clean = filterAndRankProperSongs(candidates, {
+          query: `${seed.title} ${seed.artist}`,
+          maxResults: 3,
+        });
+        const best = clean[0] || candidates[0];
+        if (!best) return null;
+        return {
+          ...best,
+          title: seed.title,
+          channelTitle: seed.artist,
+        };
+      } catch {
+        return null;
+      }
+    })
+  );
+
+  const unique: NormalizedYouTubeVideo[] = [];
+  const seen = new Set<string>();
+  for (const item of resolved) {
+    if (item && !seen.has(item.id)) {
+      seen.add(item.id);
+      unique.push(item);
+    }
+  }
+  return unique;
+}
+
 export async function searchYouTubeVideos(
   query: string,
   maxResults = 20,
@@ -440,7 +697,7 @@ export async function searchYouTubeVideos(
   if (!cleanQuery) return [];
 
   const capped = Math.min(Math.max(maxResults, 1), 50);
-  const cacheKey = `search:${cleanQuery.toLowerCase()}:${capped}:${pageToken || ''}`;
+  const cacheKey = `search-v2:${cleanQuery.toLowerCase()}:${capped}:${pageToken || ''}`;
   const cached = getCached(cacheKey);
   if (cached) return cached;
 
@@ -448,9 +705,10 @@ export async function searchYouTubeVideos(
     const apiKey = getApiKey();
     if (apiKey) {
       try {
-        let url = `${YT_BASE_URL}/search?part=snippet&type=video&videoCategoryId=10&maxResults=${capped}&q=${encodeURIComponent(
-          cleanQuery
-        )}&key=${encodeURIComponent(apiKey)}`;
+        let url = `${YT_BASE_URL}/search?part=snippet&type=video&videoCategoryId=10&maxResults=${Math.min(
+          capped * 2,
+          50
+        )}&q=${encodeURIComponent(cleanQuery)}&key=${encodeURIComponent(apiKey)}`;
         if (pageToken) {
           url += `&pageToken=${encodeURIComponent(pageToken)}`;
         }
@@ -461,9 +719,10 @@ export async function searchYouTubeVideos(
             .map((item) => (typeof item.id === 'string' ? item.id : item.id?.videoId))
             .filter(isValidVideoId);
           const detailed = await fetchDataApiDetails(ids, apiKey);
-          if (detailed.length > 0) {
-            setCached(cacheKey, detailed);
-            return detailed;
+          const songs = filterAndRankProperSongs(detailed, { query: cleanQuery, maxResults: capped });
+          if (songs.length > 0) {
+            setCached(cacheKey, songs);
+            return songs;
           }
         }
       } catch (err) {
@@ -471,11 +730,22 @@ export async function searchYouTubeVideos(
       }
     }
 
-    const scraped = await scrapeYouTubeSearch(cleanQuery, capped);
-    if (scraped.length > 0) {
-      setCached(cacheKey, scraped);
+    const poolSize = Math.min(Math.max(capped * 2, 20), 40);
+    const hasMusicHint = /\b(song|audio|track|music|official|lyrics?|remix|album|mashup)\b/i.test(cleanQuery);
+    const searchQueries = hasMusicHint
+      ? [cleanQuery]
+      : [`${cleanQuery} song official audio`, cleanQuery];
+
+    const batches = await Promise.all(
+      searchQueries.map((q) => scrapeYouTubeSearch(q, poolSize).catch(() => []))
+    );
+    const combined = batches.flat();
+    const filtered = filterAndRankProperSongs(combined, { query: cleanQuery, maxResults: capped });
+
+    if (filtered.length > 0) {
+      setCached(cacheKey, filtered);
     }
-    return scraped;
+    return filtered;
   });
 }
 
@@ -484,7 +754,7 @@ export async function getTrendingMusicVideos(
   regionCode = 'US'
 ): Promise<NormalizedYouTubeVideo[]> {
   const capped = Math.min(Math.max(maxResults, 1), 50);
-  const cacheKey = `trending:${regionCode}:${capped}`;
+  const cacheKey = `trending-v2:${regionCode}:${capped}`;
   const cached = getCached(cacheKey);
   if (cached) return cached;
 
@@ -492,13 +762,16 @@ export async function getTrendingMusicVideos(
     const apiKey = getApiKey();
     if (apiKey) {
       try {
-        const url = `${YT_BASE_URL}/videos?part=snippet,contentDetails,statistics&chart=mostPopular&videoCategoryId=10&maxResults=${capped}&regionCode=${encodeURIComponent(
-          regionCode
-        )}&key=${encodeURIComponent(apiKey)}`;
+        const url = `${YT_BASE_URL}/videos?part=snippet,contentDetails,statistics&chart=mostPopular&videoCategoryId=10&maxResults=${Math.min(
+          capped * 2,
+          50
+        )}&regionCode=${encodeURIComponent(regionCode)}&key=${encodeURIComponent(apiKey)}`;
         const res = await fetch(url);
         if (res.ok) {
           const data = (await res.json()) as { items?: DataApiItem[] };
-          const items = transformDataApiItems(data.items || []);
+          const items = filterAndRankProperSongs(transformDataApiItems(data.items || []), {
+            maxResults: capped,
+          });
           if (items.length > 0) {
             setCached(cacheKey, items);
             return items;
@@ -509,25 +782,51 @@ export async function getTrendingMusicVideos(
       }
     }
 
-    const primaryQuery =
-      regionCode && regionCode.toUpperCase() !== 'US'
-        ? `trending music hits ${regionCode} 2026 official video`
-        : 'top trending music hits 2026 official video';
-
-    let scraped = await scrapeYouTubeSearch(primaryQuery, capped);
-    if (scraped.length === 0) {
-      scraped = await scrapeYouTubeSearch('popular official music video hits', capped);
+    // Resolve live Top Songs chart entries directly to official single tracks
+    const chartSeeds = await fetchChartSeeds(regionCode, Math.min(capped + 4, 22), 'top');
+    if (chartSeeds.length > 0) {
+      const chartSongs = await resolveChartSeedsToSongs(chartSeeds, capped);
+      if (chartSongs.length >= Math.min(4, capped)) {
+        setCached(cacheKey, chartSongs, 1000 * 60 * 30);
+        return chartSongs;
+      }
     }
 
-    if (scraped.length > 0) {
-      setCached(cacheKey, scraped);
+    const fallbackRaw = await scrapeYouTubeSearch('billboard top songs official audio', capped * 2);
+    const filtered = filterAndRankProperSongs(fallbackRaw, { maxResults: capped });
+    if (filtered.length > 0) {
+      setCached(cacheKey, filtered);
     }
-    return scraped;
+    return filtered;
+  });
+}
+
+async function getLatestSingleSongs(maxResults = 12): Promise<NormalizedYouTubeVideo[]> {
+  const cacheKey = `latest-v2:${maxResults}`;
+  const cached = getCached(cacheKey);
+  if (cached) return cached;
+
+  return runDeduplicated(cacheKey, async () => {
+    const seeds = await fetchChartSeeds('US', Math.min(maxResults + 4, 18), 'latest');
+    if (seeds.length > 0) {
+      const resolved = await resolveChartSeedsToSongs(seeds, maxResults);
+      if (resolved.length >= Math.min(4, maxResults)) {
+        setCached(cacheKey, resolved, 1000 * 60 * 30);
+        return resolved;
+      }
+    }
+
+    const raw = await scrapeYouTubeSearch('new hit songs 2026 official audio', maxResults * 2);
+    const filtered = filterAndRankProperSongs(raw, { maxResults });
+    if (filtered.length > 0) {
+      setCached(cacheKey, filtered);
+    }
+    return filtered;
   });
 }
 
 export async function getHomeMusicFeed(
-  recommendedQuery = 'best music mix 2026 official',
+  recommendedQuery = 'top pop hit songs official audio',
   maxResults = 12,
   regionCode = 'US'
 ): Promise<{
@@ -536,28 +835,24 @@ export async function getHomeMusicFeed(
   latest: NormalizedYouTubeVideo[];
 }> {
   const capped = Math.min(Math.max(maxResults, 1), 30);
-  const cleanRecQuery = recommendedQuery.trim() || 'best music mix 2026 official';
+  const cleanRecQuery = recommendedQuery.trim() || 'top pop hit songs official audio';
 
   const [recommended, trending, latest] = await Promise.all([
     searchYouTubeVideos(cleanRecQuery, capped),
     getTrendingMusicVideos(capped, regionCode),
-    searchYouTubeVideos('new music releases 2026 official', capped),
+    getLatestSingleSongs(capped),
   ]);
-
-  const sortedLatest = [...latest].sort(
-    (a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime()
-  );
 
   return {
     recommended,
     trending,
-    latest: sortedLatest,
+    latest,
   };
 }
 
 export async function warmYouTubeHomeCache(): Promise<void> {
   try {
-    await getHomeMusicFeed('best music mix 2026 official', 12, 'US');
+    await getHomeMusicFeed('top pop hit songs official audio', 12, 'US');
   } catch (err) {
     console.warn('Warm home cache skipped:', err);
   }
@@ -724,8 +1019,11 @@ export async function getRelatedMusicVideos(
       }
 
       if (collected.length > 0) {
-        setCached(cacheKey, collected);
-        return collected;
+        const cleanRelated = filterAndRankProperSongs(collected, { maxResults: capped });
+        if (cleanRelated.length > 0) {
+          setCached(cacheKey, cleanRelated);
+          return cleanRelated;
+        }
       }
 
       // Fallback using the current video's title/author
@@ -737,8 +1035,11 @@ export async function getRelatedMusicVideos(
       }`.trim();
 
       if (seedQuery) {
-        const searchFallback = await scrapeYouTubeSearch(`${seedQuery} music`, capped + 2);
-        const filtered = searchFallback.filter((v) => v.id !== videoId).slice(0, capped);
+        const searchFallback = await scrapeYouTubeSearch(`${seedQuery} official audio`, capped * 2);
+        const filtered = filterAndRankProperSongs(
+          searchFallback.filter((v) => v.id !== videoId),
+          { maxResults: capped }
+        );
         setCached(cacheKey, filtered);
         return filtered;
       }
@@ -761,7 +1062,8 @@ export default async function handler(req: Request, res: Response) {
   try {
     if (action === 'home') {
       const regionCode = typeof req.query.regionCode === 'string' ? req.query.regionCode : 'US';
-      const recommendedQuery = typeof req.query.q === 'string' ? req.query.q : 'best music mix 2026 official';
+      const recommendedQuery =
+        typeof req.query.q === 'string' ? req.query.q : 'top pop hit songs official audio';
       const feed = await getHomeMusicFeed(recommendedQuery, maxResults, regionCode);
       res.setHeader('Cache-Control', 'public, max-age=180');
       return res.status(200).json(feed);
@@ -798,6 +1100,34 @@ export default async function handler(req: Request, res: Response) {
       }
       const items = await getRelatedMusicVideos(videoId, maxResults);
       return res.status(200).json({ items });
+    }
+
+    if (action === 'cover') {
+      const videoId = typeof req.query.id === 'string' ? req.query.id.trim() : '';
+      if (!isValidVideoId(videoId)) {
+        return res.status(400).json({ error: 'Valid video id is required' });
+      }
+
+      const candidates = [
+        `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
+        `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+      ];
+
+      for (const thumbUrl of candidates) {
+        try {
+          const upstream = await fetch(thumbUrl, { headers: BROWSER_HEADERS });
+          if (upstream.ok) {
+            const arrayBuf = await upstream.arrayBuffer();
+            res.setHeader('Content-Type', upstream.headers.get('content-type') || 'image/jpeg');
+            res.setHeader('Cache-Control', 'public, max-age=86400');
+            return res.status(200).send(Buffer.from(arrayBuf));
+          }
+        } catch {
+          // Try next quality fallback
+        }
+      }
+
+      return res.status(404).json({ error: 'Cover image unavailable' });
     }
 
     return res.status(400).json({ error: `Unknown action: ${action}` });

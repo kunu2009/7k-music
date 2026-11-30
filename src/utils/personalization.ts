@@ -413,14 +413,14 @@ export function buildPersonalizedHomePlan(
 
   const recommendedQuery =
     primaryTerms.length > 0
-      ? `${primaryTerms.join(' ')} official music`
-      : 'best music mix 2026 official';
+      ? `${primaryTerms.join(' ')} song official audio`
+      : 'top pop hit songs official audio';
 
   const spotlightArtist = rankedArtists[0] || null;
-  const spotlightArtistQuery = spotlightArtist ? `${spotlightArtist} top hits official music` : null;
+  const spotlightArtistQuery = spotlightArtist ? `${spotlightArtist} songs official audio` : null;
 
   const spotlightGenre = rankedGenres[0] || null;
-  const spotlightGenreQuery = spotlightGenre ? `${spotlightGenre} best mix official audio` : null;
+  const spotlightGenreQuery = spotlightGenre ? `${spotlightGenre} top songs official audio` : null;
 
   const explainParts = [...rankedArtists.slice(0, 2), ...rankedGenres.slice(0, 1)].filter(Boolean);
   const explainability = explainParts.slice(0, 3).join(' · ');

@@ -436,7 +436,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (candidates.length < 4) {
           const artist = extractPrimaryArtistName(seedVideo.channelTitle);
           const fallback = await youtubeApi
-            .searchMusicVideos(`${artist} mix official audio`, 8)
+            .searchMusicVideos(`${artist} songs official audio`, 8)
             .catch(() => []);
           candidates = [...candidates, ...fallback];
         }

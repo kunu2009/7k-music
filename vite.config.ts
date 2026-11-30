@@ -8,7 +8,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.png', 'apple-touch-icon.png', '7kmusic.png', 'icon.svg'],
+      includeAssets: ['favicon.png', 'apple-touch-icon.png', '7kmusic.png'],
       manifest: {
         id: '/',
         name: '7K Music',

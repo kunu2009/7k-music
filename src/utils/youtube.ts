@@ -1,6 +1,6 @@
 import { YouTubeVideo } from '@/types';
 
-const CACHE_PREFIX = 'yt-cache-v3:';
+const CACHE_PREFIX = 'yt-cache-v4:';
 const memoryCache = new Map<string, { expiresAt: number; data: unknown }>();
 
 interface CachePayload<T> {
@@ -78,11 +78,11 @@ export const youtubeApi = {
    * Fetch Home feed sections in a single batched request
    */
   async getHomeFeed(
-    recommendedQuery = 'best music mix 2026 official',
+    recommendedQuery = 'top pop hit songs official audio',
     maxResults = 12,
     signal?: AbortSignal
   ): Promise<HomeFeedPayload> {
-    const cleanQuery = recommendedQuery.trim() || 'best music mix 2026 official';
+    const cleanQuery = recommendedQuery.trim() || 'top pop hit songs official audio';
     const cacheKey = `home:${cleanQuery.toLowerCase()}:${maxResults}`;
     const cached = getCached<HomeFeedPayload>(cacheKey);
     if (cached && cached.trending.length > 0) {

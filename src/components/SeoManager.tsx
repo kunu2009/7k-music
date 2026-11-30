@@ -105,7 +105,7 @@ function getSeoConfig(pathname: string): SeoConfig {
   return {
     title: `${APP_NAME} | Music Videos and Playlists`,
     description: 'Stream music videos, discover songs, and manage playlists with 7K Music.',
-    image: '/7kmusic.png',
+    image: '/pwa-512x512.png',
   };
 }
 
@@ -179,7 +179,7 @@ export function SeoManager() {
     const config = getSeoConfig(location.pathname);
     const origin = window.location.origin;
     const canonicalUrl = `${origin}${location.pathname}${location.search}`;
-    const imageUrl = new URL(config.image ?? '/favicon.png', origin).toString();
+    const imageUrl = new URL(config.image ?? '/pwa-512x512.png', origin).toString();
 
     document.title = config.title;
 
@@ -245,7 +245,7 @@ export function SeoManager() {
 
     upsertLink('canonical', canonicalUrl);
     upsertLink('icon', '/favicon.png', { type: 'image/png' });
-    upsertLink('apple-touch-icon', '/favicon.png');
+    upsertLink('apple-touch-icon', '/apple-touch-icon.png');
 
     upsertJsonLd('seo-website-jsonld', {
       '@context': 'https://schema.org',

@@ -29,7 +29,7 @@ export const Navigation: React.FC = () => {
             <img
               src="/7kmusic.png"
               alt="7K Music"
-              className="w-8 h-8 rounded-lg object-contain shrink-0"
+              className="w-9 h-9 rounded-xl object-cover ring-1 ring-blue-200/30 shadow-md shrink-0"
             />
             <span className="hidden md:inline font-semibold text-base text-white tracking-tight whitespace-nowrap shrink-0">
               7K Music
@@ -83,7 +83,7 @@ export const Navigation: React.FC = () => {
             <img
               src="/7kmusic.png"
               alt="7K Music"
-              className="w-8 h-8 rounded-lg object-contain shrink-0"
+              className="w-9 h-9 rounded-xl object-cover ring-1 ring-blue-200/30 shadow-md shrink-0"
             />
             <span className="font-semibold text-base text-white tracking-tight whitespace-nowrap shrink-0">
               7K Music

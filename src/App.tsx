@@ -17,6 +17,7 @@ import { AmbientBackdrop } from '@/components/AmbientBackdrop';
 import { HomePage } from '@/pages/HomePage';
 import { useFavorites } from '@/hooks/useStorage';
 import { VideoGridSkeleton } from '@/components/common';
+import { createSilentMediaSessionAudio } from '@/utils/mediaSessionAnchor';
 
 const SearchPage = lazy(() =>
   import('@/pages/SearchPage').then((m) => ({ default: m.SearchPage }))
@@ -86,6 +87,13 @@ function PlayerWrapper() {
 
   const { isFavorite, addFavorite, removeFavorite } = useFavorites();
   const hasInitialized = useRef(false);
+  const silentAudioRef = useRef<HTMLAudioElement | null>(null);
+  const liveTimeRef = useRef(0);
+  const liveDurationRef = useRef(0);
+  const lastPosSyncTsRef = useRef(0);
+
+  liveTimeRef.current = currentTime;
+  liveDurationRef.current = duration;
 
   const isNowPlayingPage = location.pathname === '/now-playing';
 
@@ -99,6 +107,56 @@ function PlayerWrapper() {
     }
   }, [apiReady, initPlayer]);
 
+  // Keep silent audio anchor synced with playback so Chrome / Android / iOS
+  // surface persistent OS notification & lock-screen playback controls reliably.
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
+
+  useEffect(() => {
+    const audio = createSilentMediaSessionAudio();
+    silentAudioRef.current = audio;
+
+    const unlock = () => {
+      if (!audio) return;
+      void audio
+        .play()
+        .then(() => {
+          if (!isPlayingRef.current) {
+            audio.pause();
+          }
+        })
+        .catch(() => {
+          // ignore autoplay refusal
+        });
+    };
+
+    window.addEventListener('pointerdown', unlock, { once: true, passive: true });
+    window.addEventListener('keydown', unlock, { once: true });
+
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+      if (audio) {
+        audio.pause();
+        audio.removeAttribute('src');
+      }
+      silentAudioRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const audio = silentAudioRef.current;
+    if (!audio) return;
+
+    if (isPlaying && currentVideo) {
+      void audio.play().catch(() => {
+        // Browser may require active gesture on restored sessions; harmless to ignore
+      });
+    } else {
+      audio.pause();
+    }
+  }, [isPlaying, currentVideo]);
+
   // Keep #youtube-player permanently mounted in document.body so moving to/from
   // /now-playing NEVER reparents or reloads the live YouTube iframe.
   useEffect(() => {
@@ -106,6 +164,8 @@ function PlayerWrapper() {
     if (!playerContainer) return;
 
     const hideOffscreen = () => {
+      playerContainer.classList.remove('yt-disc-mode');
+      playerContainer.style.setProperty('--disc-play-state', 'paused');
       playerContainer.style.position = 'fixed';
       playerContainer.style.top = '0px';
       playerContainer.style.left = '0px';
@@ -126,6 +186,7 @@ function PlayerWrapper() {
 
     let rafId: number | null = null;
     let resizeObserver: ResizeObserver | null = null;
+    let mutationObserver: MutationObserver | null = null;
     let observedHost: HTMLElement | null = null;
 
     const syncGeometry = () => {
@@ -135,10 +196,21 @@ function PlayerWrapper() {
         return;
       }
 
-      if (host !== observedHost && 'ResizeObserver' in window) {
+      if (host !== observedHost) {
         resizeObserver?.disconnect();
-        resizeObserver = new ResizeObserver(syncGeometry);
-        resizeObserver.observe(host);
+        mutationObserver?.disconnect();
+
+        if ('ResizeObserver' in window) {
+          resizeObserver = new ResizeObserver(syncGeometry);
+          resizeObserver.observe(host);
+        }
+        if ('MutationObserver' in window) {
+          mutationObserver = new MutationObserver(syncGeometry);
+          mutationObserver.observe(host, {
+            attributes: true,
+            attributeFilter: ['data-disc', 'class'],
+          });
+        }
         observedHost = host;
       }
 
@@ -148,7 +220,16 @@ function PlayerWrapper() {
         return;
       }
 
-      const radius = window.innerWidth >= 640 ? '24px' : '16px';
+      const isDiscMode = host.dataset.disc === 'true';
+      const radius = isDiscMode ? '9999px' : window.innerWidth >= 640 ? '24px' : '16px';
+
+      if (isDiscMode) {
+        playerContainer.classList.add('yt-disc-mode');
+      } else {
+        playerContainer.classList.remove('yt-disc-mode');
+      }
+      playerContainer.style.setProperty('--disc-play-state', isPlaying ? 'running' : 'paused');
+
       playerContainer.style.position = 'fixed';
       playerContainer.style.top = '0px';
       playerContainer.style.left = '0px';
@@ -176,13 +257,25 @@ function PlayerWrapper() {
     window.addEventListener('scroll', syncGeometry, { passive: true });
     window.addEventListener('resize', syncGeometry, { passive: true });
 
+    let rootObserver: MutationObserver | null = null;
+    const rootEl = document.getElementById('root');
+    if (rootEl && 'MutationObserver' in window) {
+      rootObserver = new MutationObserver(() => {
+        if (rafId !== null) window.cancelAnimationFrame(rafId);
+        rafId = window.requestAnimationFrame(syncGeometry);
+      });
+      rootObserver.observe(rootEl, { childList: true, subtree: true });
+    }
+
     return () => {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
       resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
+      rootObserver?.disconnect();
       window.removeEventListener('scroll', syncGeometry);
       window.removeEventListener('resize', syncGeometry);
     };
-  }, [isNowPlayingPage, currentVideo, navMode]);
+  }, [isNowPlayingPage, currentVideo, navMode, isPlaying]);
 
   // Global keyboard shortcuts (Space play/pause, Arrows seek/skip, M mute)
   useEffect(() => {
@@ -228,66 +321,92 @@ function PlayerWrapper() {
     }
   };
 
+  // Register MediaSession metadata & action handlers without recreating on every time tick
   useEffect(() => {
     if (!('mediaSession' in navigator)) return;
-
     const mediaSession = navigator.mediaSession;
 
     if (!currentVideo) {
       mediaSession.metadata = null;
+      mediaSession.playbackState = 'none';
       return;
     }
+
+    const origin = window.location.origin;
+    const proxyArtwork = `${origin}/api/youtube?action=cover&id=${encodeURIComponent(currentVideo.id)}`;
 
     mediaSession.metadata = new MediaMetadata({
       title: currentVideo.title,
       artist: currentVideo.channelTitle,
       album: '7K Music',
       artwork: [
-        { src: currentVideo.thumbnails.default, sizes: '120x90', type: 'image/jpeg' },
+        { src: proxyArtwork, sizes: '320x180', type: 'image/jpeg' },
         { src: currentVideo.thumbnails.medium, sizes: '320x180', type: 'image/jpeg' },
         { src: currentVideo.thumbnails.high, sizes: '480x360', type: 'image/jpeg' },
+        { src: `${origin}/pwa-512x512.png`, sizes: '512x512', type: 'image/png' },
       ],
     });
 
+    const handlers: Array<[MediaSessionAction, MediaSessionActionHandler]> = [
+      ['play', () => playDirect()],
+      ['pause', () => pauseDirect()],
+      ['stop', () => pauseDirect()],
+      ['previoustrack', () => previous()],
+      ['nexttrack', () => next()],
+      [
+        'seekbackward',
+        (details) => {
+          const skip = details.seekOffset ?? 10;
+          seekTo(Math.max(0, liveTimeRef.current - skip));
+        },
+      ],
+      [
+        'seekforward',
+        (details) => {
+          const skip = details.seekOffset ?? 10;
+          const cap = liveDurationRef.current || liveTimeRef.current + skip;
+          seekTo(Math.min(cap, liveTimeRef.current + skip));
+        },
+      ],
+      [
+        'seekto',
+        (details) => {
+          if (typeof details.seekTime === 'number') {
+            seekTo(details.seekTime);
+          }
+        },
+      ],
+    ];
+
+    for (const [action, handler] of handlers) {
+      try {
+        mediaSession.setActionHandler(action, handler);
+      } catch {
+        // Ignore unsupported action in current browser
+      }
+    }
+  }, [currentVideo, playDirect, pauseDirect, previous, next, seekTo]);
+
+  // Sync MediaSession playbackState & throttled positionState smoothly
+  useEffect(() => {
+    if (!('mediaSession' in navigator) || !currentVideo) return;
+    const mediaSession = navigator.mediaSession;
     mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
 
-    if ('setPositionState' in mediaSession && duration > 0) {
+    const now = Date.now();
+    if ('setPositionState' in mediaSession && duration > 0 && now - lastPosSyncTsRef.current >= 1500) {
+      lastPosSyncTsRef.current = now;
       try {
         mediaSession.setPositionState({
           duration,
           playbackRate,
-          position: Math.min(currentTime, duration),
+          position: Math.max(0, Math.min(currentTime, duration)),
         });
       } catch {
         // Ignore unsupported position state updates
       }
     }
-
-    try {
-      mediaSession.setActionHandler('play', playDirect);
-      mediaSession.setActionHandler('pause', pauseDirect);
-      mediaSession.setActionHandler('previoustrack', previous);
-      mediaSession.setActionHandler('nexttrack', next);
-      mediaSession.setActionHandler('seekto', (details) => {
-        if (typeof details.seekTime === 'number') {
-          seekTo(details.seekTime);
-        }
-      });
-    } catch {
-      // Ignore unsupported media session handlers
-    }
-  }, [
-    currentVideo,
-    isPlaying,
-    currentTime,
-    duration,
-    playbackRate,
-    playDirect,
-    pauseDirect,
-    previous,
-    next,
-    seekTo,
-  ]);
+  }, [currentVideo, isPlaying, currentTime, duration, playbackRate]);
 
   const shellOffsetClass =
     navMode === 'sidebar'

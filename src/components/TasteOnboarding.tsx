@@ -306,6 +306,11 @@ export const TasteOnboarding: React.FC<TasteOnboardingProps> = ({
         <div className="relative z-[1] max-w-6xl mx-auto flex items-start sm:items-center justify-between gap-4">
           <div className="min-w-0">
             <div className="flex items-center gap-2 text-blue-200 text-xs font-semibold uppercase tracking-wider mb-1">
+              <img
+                src="/7kmusic.png"
+                alt="7K Music"
+                className="w-5 h-5 rounded-md object-cover ring-1 ring-blue-200/30 shrink-0"
+              />
               <Sparkles className="w-3.5 h-3.5" />
               <span>{isFirstRun ? 'Welcome to 7K Music' : 'Refine Your Feed'}</span>
             </div>

@@ -190,10 +190,48 @@ h4 {
   transform: scale(0.985);
 }
 
+@keyframes vinyl-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes vinyl-video-spin {
+  from {
+    transform: scale(1.48) rotate(0deg);
+  }
+  to {
+    transform: scale(1.48) rotate(360deg);
+  }
+}
+
+.disc-spin {
+  animation: vinyl-spin 22s linear infinite;
+  will-change: transform;
+}
+
+.disc-spin-slow {
+  animation: vinyl-spin 16s linear infinite;
+  will-change: transform;
+}
+
+.yt-disc-mode iframe {
+  animation: vinyl-video-spin 24s linear infinite;
+  animation-play-state: var(--disc-play-state, paused);
+  transform-origin: center center;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .motion-fade-up,
   .interactive-lift,
   .pill-action,
+  .disc-spin,
+  .disc-spin-slow,
+  .yt-disc-mode iframe,
   * {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;

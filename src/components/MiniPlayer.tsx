@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PlayerStatus, SleepTimerMode, YouTubeVideo } from '@/types';
 import { triggerHaptic } from '@/utils/feedback';
 import { useLayout } from '@/context/LayoutContext';
 import { getOptimizedThumbnail } from '@/utils/personalization';
+import { useCoverPalette } from '@/hooks/useCoverPalette';
 import {
   Play,
   Pause,
@@ -65,6 +66,12 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
   const [previewTime, setPreviewTime] = useState<number | null>(null);
   const [thumbFailed, setThumbFailed] = useState(false);
 
+  const palette = useCoverPalette(video);
+
+  useEffect(() => {
+    setThumbFailed(false);
+  }, [video?.id]);
+
   if (!video) return null;
 
   const activeTime = previewTime ?? currentTime;
@@ -123,8 +130,15 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
 
   return (
     <div className={`fixed z-50 ${dockPositionClass}`}>
-      <div className="max-w-5xl mx-auto glass-chrome border border-blue-200/18 rounded-2xl shadow-2xl overflow-hidden">
-        {/* Progress bar */}
+      <div
+        className="max-w-5xl mx-auto relative rounded-2xl shadow-2xl overflow-hidden backdrop-blur-xl transition-all duration-700 ease-out border"
+        style={{
+          background: `linear-gradient(125deg, ${palette.canvasTop} 0%, ${palette.canvasBottom} 58%, rgba(${palette.secondaryRgb}, 0.34) 100%)`,
+          borderColor: palette.borderTint,
+          boxShadow: `0 14px 36px rgba(2, 6, 18, 0.55), 0 0 32px rgba(${palette.primaryRgb}, 0.28)`,
+        }}
+      >
+        {/* Dynamic Cover-Colored Progress Scrubber */}
         <div
           className="h-1.5 bg-white/10 cursor-pointer relative group"
           onPointerDown={handleSeekStart}
@@ -134,35 +148,55 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
           onPointerLeave={handleSeekEnd}
         >
           <div
-            className="h-full bg-blue-300 transition-[width] duration-100"
-            style={{ width: `${progress}%` }}
+            className="h-full transition-[width] duration-100"
+            style={{
+              width: `${progress}%`,
+              background: `linear-gradient(90deg, ${palette.primary}, ${palette.secondary})`,
+            }}
           />
         </div>
 
         <div className="px-2.5 sm:px-4 py-2 flex items-center justify-between gap-2 sm:gap-3">
-          {/* Track info */}
+          {/* Track info + Mini Rotating Disc */}
           <button
             type="button"
             onClick={() => navigate('/now-playing')}
             className="flex items-center gap-2.5 sm:gap-3 flex-1 min-w-0 text-left rounded-xl hover:bg-white/5 p-1 -m-1 transition-colors"
           >
-            {!thumbFailed && thumbUrl ? (
-              <img
-                src={thumbUrl}
-                alt={video.title}
-                referrerPolicy="no-referrer"
-                onError={() => setThumbFailed(true)}
-                className="w-10 h-10 sm:w-11 sm:h-11 rounded-lg object-cover shrink-0"
-              />
-            ) : (
-              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-lg bg-blue-500/20 flex items-center justify-center shrink-0">
-                <Music2 className="w-5 h-5 text-blue-200" />
+            <div
+              className="relative w-11 h-11 sm:w-12 sm:h-12 rounded-full shrink-0 p-[3px] shadow-md transition-all duration-700"
+              style={{
+                background: `conic-gradient(from 40deg, rgba(${palette.primaryRgb}, 0.55), rgba(15, 23, 42, 0.95), rgba(${palette.secondaryRgb}, 0.55), rgba(15, 23, 42, 0.95))`,
+                boxShadow: `0 0 16px rgba(${palette.primaryRgb}, 0.28)`,
+              }}
+            >
+              <div
+                className="w-full h-full rounded-full overflow-hidden relative disc-spin-slow"
+                style={{ animationPlayState: isPlaying ? 'running' : 'paused' }}
+              >
+                {!thumbFailed && thumbUrl ? (
+                  <img
+                    src={thumbUrl}
+                    alt={video.title}
+                    referrerPolicy="no-referrer"
+                    onError={() => setThumbFailed(true)}
+                    className="w-full h-full object-cover scale-125"
+                  />
+                ) : (
+                  <div className="w-full h-full bg-slate-900 flex items-center justify-center">
+                    <Music2 className="w-4 h-4 text-blue-200" />
+                  </div>
+                )}
+                {/* Vinyl center spindle hole */}
+                <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#060b18] border border-white/35 shadow-inner" />
+                </span>
               </div>
-            )}
+            </div>
 
             <div className="min-w-0">
               <p className="text-white text-xs sm:text-sm font-semibold truncate">{video.title}</p>
-              <p className="text-blue-100/65 text-[11px] sm:text-xs truncate">
+              <p className="text-blue-100/72 text-[11px] sm:text-xs truncate">
                 {playerStatus === 'error'
                   ? `Unavailable (${playerErrorCode ?? 'err'})`
                   : playerStatus === 'buffering'
@@ -186,7 +220,11 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
             <button
               type="button"
               onClick={withHaptic(onPlayPause, 'medium')}
-              className="w-10 h-10 rounded-full bg-blue-100 hover:bg-white text-slate-950 flex items-center justify-center transition-transform active:scale-95"
+              className="w-10 h-10 rounded-full text-slate-950 flex items-center justify-center transition-all duration-500 active:scale-95 shadow-md"
+              style={{
+                background: `linear-gradient(135deg, #ffffff 0%, ${palette.primary} 100%)`,
+                boxShadow: `0 0 18px rgba(${palette.primaryRgb}, 0.36)`,
+              }}
               aria-label={isPlaying ? 'Pause' : 'Play'}
             >
               {isPlaying ? (
@@ -205,7 +243,6 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
               <SkipForward className="w-4 h-4" />
             </button>
 
-            {/* Queue quick open on all viewports */}
             <button
               type="button"
               onClick={withHaptic(onOpenQueue)}
@@ -226,7 +263,7 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
               </span>
             )}
 
-            <span className="text-blue-100/65 text-xs tabular-nums mr-1">
+            <span className="text-blue-100/70 text-xs tabular-nums mr-1">
               {formatTime(currentTime)} / {formatTime(duration)}
             </span>
 

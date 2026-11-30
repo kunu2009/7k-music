@@ -12,7 +12,7 @@ import { OptimizedArtwork } from '@/components/OptimizedArtwork';
 import { SectionBackdrop } from '@/components/SectionBackdrop';
 import { ArtworkKey } from '@/utils/artwork';
 
-const SEARCH_CACHE_PREFIX = 'search-cache-v2:';
+const SEARCH_CACHE_PREFIX = 'search-cache-v3:';
 const QUICK_TOPICS = ['Lo-fi', 'Pop Hits', 'Hip-Hop', 'Indie', 'EDM', 'Acoustic'];
 
 const SONIC_CRATES: Array<{
@@ -27,21 +27,21 @@ const SONIC_CRATES: Array<{
     id: 'crate-wheel',
     title: 'Essential Rotation',
     subtitle: 'Indie, alt-pop & timeless staples',
-    query: 'indie alternative pop hits',
+    query: 'indie alternative pop songs official audio',
     art: 'ipodWheel',
   },
   {
     id: 'crate-vinyl',
     title: 'Turntable Sessions',
     subtitle: 'Grunge, rock & midnight records',
-    query: 'classic alternative rock vinyl hits',
+    query: 'classic alternative rock songs official audio',
     art: 'vinylSpin',
   },
   {
     id: 'crate-blues',
     title: 'Blues, Jazz & Soul',
     subtitle: 'Warm brass, keys & live acoustics',
-    query: 'blues jazz soul live session',
+    query: 'jazz soul songs official audio',
     art: 'bluesTrio',
     treatment: 'framed-print',
   },

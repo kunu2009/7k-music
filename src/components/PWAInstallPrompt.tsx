@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { X, Download, Share2, PlusSquare } from 'lucide-react';
+import { X, Share2, PlusSquare } from 'lucide-react';
 import { usePWAInstall } from '@/hooks/usePWAInstall';
 
 export function PWAInstallPrompt() {
@@ -40,9 +40,11 @@ export function PWAInstallPrompt() {
     <div className="fixed bottom-24 right-4 left-4 md:left-auto md:w-80 z-50">
       <div className="glass-surface rounded-2xl p-4 border border-blue-200/20">
         <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-400/20 flex items-center justify-center shrink-0">
-            <Download className="w-5 h-5 text-blue-200" />
-          </div>
+          <img
+            src="/7kmusic.png"
+            alt="7K Music"
+            className="w-11 h-11 rounded-xl object-cover ring-1 ring-blue-200/25 shadow-md shrink-0"
+          />
 
           <div className="flex-1 min-w-0">
             <h3 className="text-white text-sm font-semibold">Install 7K Music</h3>
