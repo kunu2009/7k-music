@@ -34,10 +34,16 @@
   box-sizing: border-box;
 }
 
+html {
+  min-height: 100%;
+  overflow-x: clip;
+  overscroll-behavior-y: contain;
+}
+
 body {
   margin: 0;
   min-width: 320px;
-  min-height: 100vh;
+  min-height: 100dvh;
   background-color: var(--bg-0);
   background-image:
     radial-gradient(1040px 680px at 10% 0%, rgba(92, 132, 255, 0.16), transparent 62%),
@@ -46,11 +52,12 @@ body {
     linear-gradient(170deg, var(--bg-0) 0%, var(--bg-1) 52%, #070d1f 100%);
   background-repeat: no-repeat;
   color: var(--text-primary);
-  overflow-x: hidden;
+  overflow-x: clip;
+  overscroll-behavior-y: contain;
 }
 
 #root {
-  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 h1,
@@ -121,9 +128,17 @@ h4 {
 }
 
 .app-page {
-  min-height: 100vh;
+  min-height: 100dvh;
   padding-top: 1.25rem;
   padding-bottom: calc(9.5rem + env(safe-area-inset-bottom));
+}
+
+.chrome-fixed-bar {
+  transform: translate3d(0, 0, 0);
+  -webkit-transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  will-change: transform;
 }
 
 .glass-surface {

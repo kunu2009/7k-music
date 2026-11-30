@@ -10,6 +10,7 @@ import {
   recordTrackSignal,
 } from '@/utils/personalization';
 import { recordListeningProgress } from '@/utils/wrappedStats';
+import { unlockMediaAudioSession } from '@/utils/mediaSessionAnchor';
 
 const PLAYER_PERSISTENCE_KEY = 'player-state-v1';
 const RADIO_PREF_KEY = 'player.radioAutoplay';
@@ -34,6 +35,7 @@ interface PlayerContextType {
   playerErrorCode: number | null;
   playerNotice: string | null;
   isPlaying: boolean;
+  wantsPlayback: boolean;
   currentTime: number;
   duration: number;
   shuffle: boolean;
@@ -112,6 +114,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const radioRequestLockRef = useRef<boolean>(false);
   const lastPersistTsRef = useRef<number>(0);
   const currentTimeRef = useRef<number>(0);
+  const fallbackTriedIdsRef = useRef<Set<string>>(new Set());
+  const recoveringErrorRef = useRef<boolean>(false);
 
   useEffect(() => {
     activeVideoRef.current = currentVideo;
@@ -149,6 +153,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const {
     isPlaying,
+    wantsPlayback,
     status,
     errorCode,
     currentTime,
@@ -165,6 +170,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     seekTo: playerSeekTo,
     setPlaybackRate,
     toggleMute: playerToggleMute,
+    setPlaybackIntent,
   } = useYouTubePlayer({
     onMuteSync: (muted) => {
       setIsMuted(muted);
@@ -173,6 +179,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       commitTransitionSignals(activeVideoRef.current, duration, true);
 
       if (sleepModeRef.current === 'end_of_track') {
+        setPlaybackIntent(false);
         setSleepTimerModeState('off');
         setSleepRemainingSeconds(null);
         setPlayerNotice('Sleep timer ended playback.');
@@ -189,12 +196,64 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       nextActionRef.current();
     },
     onError: (receivedErrorCode) => {
+      const failed = activeVideoRef.current;
+      const isEmbedOrStreamError =
+        receivedErrorCode === 101 ||
+        receivedErrorCode === 150 ||
+        receivedErrorCode === 2 ||
+        receivedErrorCode === 5;
+
+      if (
+        failed &&
+        isEmbedOrStreamError &&
+        !recoveringErrorRef.current &&
+        !fallbackTriedIdsRef.current.has(failed.id)
+      ) {
+        fallbackTriedIdsRef.current.add(failed.id);
+        recoveringErrorRef.current = true;
+        void (async () => {
+          try {
+            const artist = extractPrimaryArtistName(failed.channelTitle);
+            const candidates = await youtubeApi
+              .searchMusicVideos(`${failed.title} ${artist} official audio`, 6)
+              .catch(() => []);
+            const alt = candidates.find(
+              (item) => item.id !== failed.id && !fallbackTriedIdsRef.current.has(item.id)
+            );
+            if (alt) {
+              const replacement: YouTubeVideo = {
+                ...alt,
+                title: failed.title,
+                channelTitle: failed.channelTitle,
+              };
+              setCurrentVideo(replacement);
+              setQueue((prev) => prev.map((v) => (v.id === failed.id ? replacement : v)));
+              loadVideo(replacement, true);
+              setPlayerNotice('Switched to alternate embeddable audio source.');
+              return;
+            }
+          } finally {
+            recoveringErrorRef.current = false;
+          }
+
+          if (queue.length > 1 || radioAutoplay) {
+            setPlayerNotice(`Track unavailable (${receivedErrorCode}). Skipping to next.`);
+            nextActionRef.current();
+          } else {
+            setPlaybackIntent(false);
+            setPlayerNotice(`Track unavailable (${receivedErrorCode}).`);
+          }
+        })();
+        return;
+      }
+
       if (queue.length > 1 || radioAutoplay) {
         setPlayerNotice(`Track unavailable (${receivedErrorCode}). Skipping to next.`);
         nextActionRef.current();
         return;
       }
 
+      setPlaybackIntent(false);
       setPlayerNotice(`Track unavailable (${receivedErrorCode}).`);
     },
   });
@@ -382,6 +441,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     (video: YouTubeVideo, skippedFromPrevious = false) => {
       // Cancel any pending restored-cue so it can never override explicit track start
       pendingResumeRef.current = null;
+      unlockMediaAudioSession(true);
 
       if (skippedFromPrevious && activeVideoRef.current && activeVideoRef.current.id !== video.id) {
         commitTransitionSignals(activeVideoRef.current, duration, false);
@@ -500,9 +560,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setCurrentIndex(nextIdx);
           activateTrack(additions[0], false);
           setPlayerNotice(`Radio queued ${additions.length} similar tracks`);
+        } else {
+          setPlaybackIntent(false);
         }
       })();
+      return;
     }
+
+    setPlaybackIntent(false);
   }, [
     shuffle,
     shuffledQueue,
@@ -513,6 +578,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     currentVideo,
     activateTrack,
     fetchRadioExtensions,
+    setPlaybackIntent,
   ]);
 
   useEffect(() => {
@@ -603,12 +669,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const playPause = useCallback(() => {
     const resumeOffset = pendingResumeRef.current?.seekTime;
     pendingResumeRef.current = null;
+    if (!isPlaying) {
+      unlockMediaAudioSession(true);
+    }
     togglePlayPause(currentVideo?.id, resumeOffset && resumeOffset > 1 ? resumeOffset : undefined);
-  }, [togglePlayPause, currentVideo?.id]);
+  }, [isPlaying, togglePlayPause, currentVideo?.id]);
 
   const playDirect = useCallback(() => {
     const resumeOffset = pendingResumeRef.current?.seekTime;
     pendingResumeRef.current = null;
+    unlockMediaAudioSession(true);
     play(currentVideo?.id, resumeOffset && resumeOffset > 1 ? resumeOffset : undefined);
   }, [play, currentVideo?.id]);
 
@@ -708,6 +778,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     playerErrorCode: errorCode,
     playerNotice,
     isPlaying,
+    wantsPlayback,
     currentTime,
     duration,
     shuffle,

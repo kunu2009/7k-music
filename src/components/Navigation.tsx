@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { NavLink, Link } from 'react-router-dom';
 import { Home, Search, Library, Compass, Settings } from 'lucide-react';
 import { useLayout } from '@/context/LayoutContext';
@@ -15,11 +16,13 @@ const NAV_ITEMS = [
 export const Navigation: React.FC = () => {
   const { navMode } = useLayout();
 
+  const portalTarget = typeof document !== 'undefined' ? document.body : null;
+
   if (navMode === 'sidebar') {
-    return (
+    const sidebarNode = (
       <aside
         aria-label="Primary navigation"
-        className="fixed top-0 left-0 bottom-0 z-40 w-16 md:w-56 glass-chrome border-r border-blue-200/15 flex flex-col justify-between py-4 px-2 md:px-3 safe-pad-top safe-pad-bottom"
+        className="fixed top-0 left-0 bottom-0 z-40 w-16 md:w-56 glass-chrome border-r border-blue-200/15 flex flex-col justify-between py-4 px-2 md:px-3 safe-pad-top safe-pad-bottom chrome-fixed-bar"
       >
         <div className="space-y-6">
           <Link
@@ -68,12 +71,11 @@ export const Navigation: React.FC = () => {
         </div>
       </aside>
     );
+    return portalTarget ? createPortal(sidebarNode, portalTarget) : sidebarNode;
   }
 
-  return (
-    <>
-      {/* Desktop Top Navigation Bar (3-Zone Contract) */}
-      <header className="hidden md:block fixed top-0 left-0 right-0 z-40 glass-chrome border-b border-blue-200/12 safe-pad-top">
+  const desktopHeader = (
+    <header className="hidden md:block fixed top-0 left-0 right-0 z-40 glass-chrome border-b border-blue-200/12 safe-pad-top chrome-fixed-bar">
         <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between gap-8">
           {/* Zone 1: Brand Wordmark */}
           <Link
@@ -122,35 +124,51 @@ export const Navigation: React.FC = () => {
           </div>
         </div>
       </header>
+  );
 
-      {/* Mobile Bottom Navigation Bar */}
-      <nav
-        aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 glass-chrome border-t border-blue-200/15 safe-pad-bottom"
-      >
-        <div className="grid grid-cols-5 h-16 items-center px-1">
-          {NAV_ITEMS.map(({ to, icon: Icon, label }) => (
-            <NavLink
-              key={to}
-              to={to}
-              className={({ isActive }) =>
-                `flex flex-col items-center justify-center min-h-[44px] py-1 rounded-xl transition-colors whitespace-nowrap ${
-                  isActive ? 'text-blue-200' : 'text-blue-100/60 hover:text-white'
-                }`
-              }
-            >
-              {({ isActive }) => (
-                <>
-                  <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.25]' : ''}`} />
-                  <span className="text-[10px] font-medium tracking-tight mt-1 leading-none">
-                    {label}
-                  </span>
-                </>
-              )}
-            </NavLink>
-          ))}
-        </div>
-      </nav>
+  const mobileBottomNav = (
+    <nav
+      aria-label="Mobile navigation"
+      className="md:hidden fixed bottom-0 left-0 right-0 z-40 glass-chrome border-t border-blue-200/15 safe-pad-bottom chrome-fixed-bar"
+    >
+      <div className="grid grid-cols-5 h-16 items-center px-1">
+        {NAV_ITEMS.map(({ to, icon: Icon, label }) => (
+          <NavLink
+            key={to}
+            to={to}
+            className={({ isActive }) =>
+              `flex flex-col items-center justify-center min-h-[44px] py-1 rounded-xl transition-colors whitespace-nowrap ${
+                isActive ? 'text-blue-200' : 'text-blue-100/60 hover:text-white'
+              }`
+            }
+          >
+            {({ isActive }) => (
+              <>
+                <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.25]' : ''}`} />
+                <span className="text-[10px] font-medium tracking-tight mt-1 leading-none">
+                  {label}
+                </span>
+              </>
+            )}
+          </NavLink>
+        ))}
+      </div>
+    </nav>
+  );
+
+  if (portalTarget) {
+    return (
+      <>
+        {createPortal(desktopHeader, portalTarget)}
+        {createPortal(mobileBottomNav, portalTarget)}
+      </>
+    );
+  }
+
+  return (
+    <>
+      {desktopHeader}
+      {mobileBottomNav}
     </>
   );
 };

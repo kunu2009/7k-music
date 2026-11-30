@@ -330,7 +330,7 @@ export function NowPlayingPage() {
   const supportsWebNotifications = typeof Notification !== 'undefined';
 
   return (
-    <div className="relative w-full min-h-[100dvh] md:min-h-[calc(100dvh-4rem)] overflow-x-hidden px-4 sm:px-6 pt-2.5 sm:pt-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-6 text-white flex flex-col justify-between">
+    <div className="relative w-full min-h-[100dvh] md:min-h-[calc(100dvh-4rem)] overflow-x-clip px-4 sm:px-6 pt-2.5 sm:pt-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-6 text-white flex flex-col justify-between">
       {/* Full-Bleed Dynamic Cover-Color Immersion Canvas */}
       <div
         aria-hidden="true"

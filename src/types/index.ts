@@ -126,11 +126,15 @@ export interface YTPlayerConfig {
   playerVars?: {
     autoplay?: 0 | 1;
     controls?: 0 | 1;
+    enablejsapi?: 0 | 1;
     modestbranding?: 1;
     rel?: 0 | 1;
     showinfo?: 0 | 1;
+    iv_load_policy?: 1 | 3;
     fs?: 0 | 1;
     playsinline?: 0 | 1;
+    origin?: string;
+    widget_referrer?: string;
   };
   events?: {
     onReady?: (event: { target: YTPlayer }) => void;
@@ -155,6 +159,7 @@ export interface YTPlayer {
   getPlaybackQuality: () => string;
   setPlaybackRate?: (suggestedRate: number) => void;
   getPlaybackRate?: () => number;
+  getIframe?: () => HTMLIFrameElement;
   mute: () => void;
   unMute: () => void;
   isMuted: () => boolean;

@@ -37,7 +37,7 @@ export function PWAInstallPrompt() {
   if (!showPrompt || isInstalled) return null;
 
   return (
-    <div className="fixed bottom-24 right-4 left-4 md:left-auto md:w-80 z-50">
+    <div className="fixed bottom-[9.5rem] md:bottom-24 right-4 left-4 md:left-auto md:w-80 z-40 chrome-fixed-bar">
       <div className="glass-surface rounded-2xl p-4 border border-blue-200/20">
         <div className="flex items-start gap-3">
           <img

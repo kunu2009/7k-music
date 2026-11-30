@@ -17,7 +17,11 @@ import { AmbientBackdrop } from '@/components/AmbientBackdrop';
 import { HomePage } from '@/pages/HomePage';
 import { useFavorites } from '@/hooks/useStorage';
 import { VideoGridSkeleton } from '@/components/common';
-import { createSilentMediaSessionAudio } from '@/utils/mediaSessionAnchor';
+import {
+  createSilentMediaSessionAudio,
+  setWebAudioKeepaliveActive,
+  unlockMediaAudioSession,
+} from '@/utils/mediaSessionAnchor';
 
 const SearchPage = lazy(() =>
   import('@/pages/SearchPage').then((m) => ({ default: m.SearchPage }))
@@ -68,6 +72,7 @@ function PlayerWrapper() {
     playerErrorCode,
     playerNotice,
     isPlaying,
+    wantsPlayback,
     currentTime,
     duration,
     playbackRate,
@@ -107,27 +112,19 @@ function PlayerWrapper() {
     }
   }, [apiReady, initPlayer]);
 
-  // Keep silent audio anchor synced with playback so Chrome / Android / iOS
-  // surface persistent OS notification & lock-screen playback controls reliably.
+  // Keep silent audio + WebAudio anchor synced with playback intent so Chrome / Android / iOS
+  // preserve OS notification, lock-screen controls, and background timers seamlessly.
   const isPlayingRef = useRef(isPlaying);
   isPlayingRef.current = isPlaying;
+  const wantsPlaybackRef = useRef(wantsPlayback);
+  wantsPlaybackRef.current = wantsPlayback;
 
   useEffect(() => {
     const audio = createSilentMediaSessionAudio();
     silentAudioRef.current = audio;
 
     const unlock = () => {
-      if (!audio) return;
-      void audio
-        .play()
-        .then(() => {
-          if (!isPlayingRef.current) {
-            audio.pause();
-          }
-        })
-        .catch(() => {
-          // ignore autoplay refusal
-        });
+      unlockMediaAudioSession(isPlayingRef.current || wantsPlaybackRef.current);
     };
 
     window.addEventListener('pointerdown', unlock, { once: true, passive: true });
@@ -136,9 +133,9 @@ function PlayerWrapper() {
     return () => {
       window.removeEventListener('pointerdown', unlock);
       window.removeEventListener('keydown', unlock);
+      setWebAudioKeepaliveActive(false);
       if (audio) {
         audio.pause();
-        audio.removeAttribute('src');
       }
       silentAudioRef.current = null;
     };
@@ -146,16 +143,18 @@ function PlayerWrapper() {
 
   useEffect(() => {
     const audio = silentAudioRef.current;
+    const active = Boolean((wantsPlayback || isPlaying) && currentVideo);
+    setWebAudioKeepaliveActive(active);
     if (!audio) return;
 
-    if (isPlaying && currentVideo) {
+    if (active) {
       void audio.play().catch(() => {
         // Browser may require active gesture on restored sessions; harmless to ignore
       });
     } else {
       audio.pause();
     }
-  }, [isPlaying, currentVideo]);
+  }, [wantsPlayback, isPlaying, currentVideo]);
 
   // Keep #youtube-player permanently mounted in document.body so moving to/from
   // /now-playing NEVER reparents or reloads the live YouTube iframe.
@@ -163,24 +162,26 @@ function PlayerWrapper() {
     const playerContainer = document.getElementById('youtube-player');
     if (!playerContainer) return;
 
-    const hideOffscreen = () => {
+    // Stay inside viewport behind opaque AmbientBackdrop (-z-10) so Chrome mobile does not
+    // throttle or suspend an off-screen / zero-opacity cross-origin media iframe.
+    const hideBehindBackdrop = () => {
       playerContainer.classList.remove('yt-disc-mode');
       playerContainer.style.setProperty('--disc-play-state', 'paused');
       playerContainer.style.position = 'fixed';
       playerContainer.style.top = '0px';
       playerContainer.style.left = '0px';
-      playerContainer.style.transform = 'translate3d(-10000px, -10000px, 0)';
-      playerContainer.style.width = '320px';
-      playerContainer.style.height = '180px';
+      playerContainer.style.transform = 'translate3d(0px, 0px, 0)';
+      playerContainer.style.width = '240px';
+      playerContainer.style.height = '135px';
       playerContainer.style.borderRadius = '0px';
       playerContainer.style.overflow = 'hidden';
-      playerContainer.style.opacity = '0';
+      playerContainer.style.opacity = '0.01';
       playerContainer.style.pointerEvents = 'none';
-      playerContainer.style.zIndex = '-1';
+      playerContainer.style.zIndex = '-20';
     };
 
     if (!isNowPlayingPage || !currentVideo) {
-      hideOffscreen();
+      hideBehindBackdrop();
       return;
     }
 
@@ -192,7 +193,7 @@ function PlayerWrapper() {
     const syncGeometry = () => {
       const host = document.getElementById('youtube-player-host');
       if (!host) {
-        hideOffscreen();
+        hideBehindBackdrop();
         return;
       }
 
@@ -216,7 +217,7 @@ function PlayerWrapper() {
 
       const rect = host.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) {
-        hideOffscreen();
+        hideBehindBackdrop();
         return;
       }
 
@@ -410,8 +411,8 @@ function PlayerWrapper() {
 
   const shellOffsetClass =
     navMode === 'sidebar'
-      ? 'min-w-0 w-full overflow-x-hidden pl-16 md:pl-56'
-      : 'min-w-0 w-full overflow-x-hidden md:pt-16';
+      ? 'min-w-0 w-full overflow-x-clip pl-16 md:pl-56'
+      : 'min-w-0 w-full overflow-x-clip md:pt-16';
 
   return (
     <div className={shellOffsetClass}>
@@ -473,13 +474,13 @@ function App() {
       playerDiv.style.position = 'fixed';
       playerDiv.style.top = '0px';
       playerDiv.style.left = '0px';
-      playerDiv.style.transform = 'translate3d(-10000px, -10000px, 0)';
-      playerDiv.style.width = '320px';
-      playerDiv.style.height = '180px';
+      playerDiv.style.transform = 'translate3d(0px, 0px, 0)';
+      playerDiv.style.width = '240px';
+      playerDiv.style.height = '135px';
       playerDiv.style.overflow = 'hidden';
-      playerDiv.style.opacity = '0';
+      playerDiv.style.opacity = '0.01';
       playerDiv.style.pointerEvents = 'none';
-      playerDiv.style.zIndex = '-1';
+      playerDiv.style.zIndex = '-20';
       document.body.appendChild(playerDiv);
     }
 
@@ -497,7 +498,7 @@ function App() {
         <AuthSyncProvider>
           <LayoutProvider>
             <PlayerProvider>
-              <div className="relative min-h-screen w-full overflow-x-hidden">
+              <div className="relative min-h-[100dvh] w-full overflow-x-clip">
                 <AmbientBackdrop />
                 <Navigation />
                 <NetworkBanner />

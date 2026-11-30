@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { PlayerStatus, SleepTimerMode, YouTubeVideo } from '@/types';
 import { triggerHaptic } from '@/utils/feedback';
@@ -128,8 +129,8 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
         ? `${Math.ceil(sleepRemainingSeconds / 60)}m`
         : null;
 
-  return (
-    <div className={`fixed z-50 ${dockPositionClass}`}>
+  const miniPlayerNode = (
+    <div className={`fixed z-50 chrome-fixed-bar ${dockPositionClass}`}>
       <div
         className="max-w-5xl mx-auto relative rounded-2xl shadow-2xl overflow-hidden backdrop-blur-xl transition-all duration-700 ease-out border"
         style={{
@@ -300,4 +301,9 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
       </div>
     </div>
   );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(miniPlayerNode, document.body);
+  }
+  return miniPlayerNode;
 };
