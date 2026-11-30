@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Clock, Heart, Library, Play, Plus, Trash2 } from 'lucide-react';
+import { ArrowUpDown, Clock, Heart, Library, Play, Plus, Trash2 } from 'lucide-react';
 import { useFavorites, usePlaylists, useRecentlyPlayed } from '@/hooks/useStorage';
 import { YouTubeVideo } from '@/types';
 import { usePlayer } from '@/context/PlayerContext';
 import { VideoCard } from '@/components/VideoCard';
 import { EmptyState } from '@/components/common';
 import { PlaylistPickerModal } from '@/components/PlaylistPickerModal';
+import { ImportExportModal } from '@/components/ImportExportModal';
 import { OptimizedArtwork } from '@/components/OptimizedArtwork';
 import { SectionBackdrop } from '@/components/SectionBackdrop';
 import { ArtworkKey } from '@/utils/artwork';
@@ -23,6 +24,7 @@ export function MyMusicPage() {
 
   const [activeTab, setActiveTab] = useState<LibraryTab>('playlists');
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showImportExport, setShowImportExport] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [selectedVideoForPlaylist, setSelectedVideoForPlaylist] = useState<YouTubeVideo | null>(null);
 
@@ -79,14 +81,24 @@ export function MyMusicPage() {
             </div>
 
             {activeTab === 'playlists' && (
-              <button
-                type="button"
-                onClick={() => setShowCreateModal(true)}
-                className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 min-h-[40px] rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
-              >
-                <Plus className="w-4 h-4" />
-                <span>New</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowImportExport(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl glass-surface hover:bg-white/15 text-blue-100 hover:text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0"
+                >
+                  <ArrowUpDown className="w-4 h-4" />
+                  <span>Import / Export</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowCreateModal(true)}
+                  className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 min-h-[40px] rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>New</span>
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -338,6 +350,12 @@ export function MyMusicPage() {
               await addToPlaylist(created.id, selectedVideoForPlaylist);
             }
           }}
+        />
+
+        <ImportExportModal
+          isOpen={showImportExport}
+          initialTab="import"
+          onClose={() => setShowImportExport(false)}
         />
       </div>
     </div>

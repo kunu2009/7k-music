@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  ArrowUpDown,
   ChevronDown,
   ChevronRight,
   Cloud,
+  Download,
   Gauge,
   LayoutPanelLeft,
   LogIn,
@@ -13,6 +15,7 @@ import {
   ShieldCheck,
   Smartphone,
   Sparkles,
+  Upload,
   Wifi,
 } from 'lucide-react';
 import { useLayout, NavMode } from '@/context/LayoutContext';
@@ -20,6 +23,7 @@ import { useAuthSync } from '@/context/AuthSyncContext';
 import { PWAInstallButton } from '@/components/PWAInstallButton';
 import { usePWAInstall } from '@/hooks/usePWAInstall';
 import { WrappedModal } from '@/components/WrappedModal';
+import { ImportExportModal } from '@/components/ImportExportModal';
 import { WrappedReport } from '@/types';
 import { getAllHistoricalWrappedReports } from '@/utils/wrappedStats';
 import { SectionBackdrop } from '@/components/SectionBackdrop';
@@ -63,6 +67,7 @@ export const SettingsPage: React.FC = () => {
   const [dataSaver, setDataSaver] = useState(false);
   const [savedToast, setSavedToast] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
+  const [importExportTab, setImportExportTab] = useState<'import' | 'export' | null>(null);
   const [activeWrapped, setActiveWrapped] = useState<WrappedReport | null>(null);
   const [{ unlockedReports, activePreviewReport }, setWrappedState] = useState(() =>
     getAllHistoricalWrappedReports()
@@ -193,6 +198,42 @@ export const SettingsPage: React.FC = () => {
               </button>
             </div>
           )}
+          </div>
+        </section>
+
+        {/* Import & Export Playlists & Taste */}
+        <section className="glass-surface rounded-2xl p-5 space-y-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ArrowUpDown className="w-4 h-4 text-blue-200" />
+              <h2 className="text-sm font-semibold text-white">Playlists &amp; Taste Import / Export</h2>
+            </div>
+            <span className="text-[11px] font-medium text-blue-100/65">
+              Spotify · YouTube · Apple Music · CSV
+            </span>
+          </div>
+
+          <p className="text-xs text-blue-100/70 leading-relaxed">
+            Bring in playlists or liked tracks from Spotify, YouTube Music, Apple Music, or CSV/JSON backups and feed them straight into your personal Home Taste Profile—or export your playlists and library anytime.
+          </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => setImportExportTab('import')}
+              className="min-h-[42px] px-4 rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors"
+            >
+              <Upload className="w-4 h-4" />
+              <span>Import from Spotify / YouTube / File</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setImportExportTab('export')}
+              className="min-h-[42px] px-4 rounded-xl border border-blue-200/20 bg-white/8 hover:bg-white/15 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+            >
+              <Download className="w-4 h-4 text-blue-200" />
+              <span>Export Playlists &amp; Backup</span>
+            </button>
           </div>
         </section>
 
@@ -390,6 +431,11 @@ export const SettingsPage: React.FC = () => {
       </div>
 
       <WrappedModal report={activeWrapped} onClose={() => setActiveWrapped(null)} />
+      <ImportExportModal
+        isOpen={importExportTab !== null}
+        initialTab={importExportTab ?? 'import'}
+        onClose={() => setImportExportTab(null)}
+      />
     </div>
   );
 };

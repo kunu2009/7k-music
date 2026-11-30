@@ -2,9 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { usePlaylists } from '@/hooks/useStorage';
 import { LoadingSpinner, EmptyState } from '@/components/common';
-import { ArrowDown, ArrowUp, Copy, GripVertical, Library, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, Copy, GripVertical, Library, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Playlist } from '@/types';
 import { SectionBackdrop } from '@/components/SectionBackdrop';
+import { ImportExportModal } from '@/components/ImportExportModal';
 
 export const PlaylistsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -18,6 +19,7 @@ export const PlaylistsPage: React.FC = () => {
     reorderPlaylists,
   } = usePlaylists();
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [importExportTab, setImportExportTab] = useState<'import' | 'export' | null>(null);
   const [playlistName, setPlaylistName] = useState('');
   const [orderedPlaylists, setOrderedPlaylists] = useState<Playlist[]>([]);
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -135,13 +137,24 @@ export const PlaylistsPage: React.FC = () => {
               </p>
             </div>
 
-            <button
-              onClick={() => setShowCreateModal(true)}
-              className="px-3.5 py-2 min-h-[40px] rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4" />
-              Create Playlist
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setImportExportTab('import')}
+                className="px-3.5 py-2 min-h-[40px] rounded-xl glass-surface hover:bg-white/15 text-blue-100 hover:text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <ArrowUpDown className="w-4 h-4" />
+                <span>Import / Export</span>
+              </button>
+
+              <button
+                onClick={() => setShowCreateModal(true)}
+                className="px-3.5 py-2 min-h-[40px] rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" />
+                Create Playlist
+              </button>
+            </div>
           </div>
         </section>
 
@@ -152,10 +165,10 @@ export const PlaylistsPage: React.FC = () => {
           <EmptyState
             icon={<Library className="w-14 h-14" />}
             title="No Playlists Yet"
-            description="Create your first playlist to start organizing your favorite music."
+            description="Create a playlist or import directly from Spotify, YouTube Music, or CSV/JSON."
             action={{
-              label: 'Create Playlist',
-              onClick: () => setShowCreateModal(true),
+              label: 'Import Playlist',
+              onClick: () => setImportExportTab('import'),
             }}
           />
         ) : (
@@ -294,6 +307,12 @@ export const PlaylistsPage: React.FC = () => {
           </div>
         )}
       </div>
+
+      <ImportExportModal
+        isOpen={importExportTab !== null}
+        initialTab={importExportTab ?? 'import'}
+        onClose={() => setImportExportTab(null)}
+      />
     </div>
   );
 };

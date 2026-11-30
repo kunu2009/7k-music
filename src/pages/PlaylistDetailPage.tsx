@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowDown, ArrowLeft, ArrowUp, Check, GripVertical, Heart, Library, Play, Plus, Search, SkipForward, Square, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Check, Download, GripVertical, Heart, Library, Play, Plus, Search, SkipForward, Square, Trash2, X } from 'lucide-react';
 import { LoadingSpinner, EmptyState } from '@/components/common';
 import { usePlayer } from '@/context/PlayerContext';
 import { useFavorites, usePlaylists } from '@/hooks/useStorage';
 import { YouTubeVideo } from '@/types';
 import { youtubeApi } from '@/utils/youtube';
 import { SectionBackdrop } from '@/components/SectionBackdrop';
+import { ImportExportModal } from '@/components/ImportExportModal';
 
 export const PlaylistDetailPage: React.FC = () => {
   const navigate = useNavigate();
@@ -20,6 +21,7 @@ export const PlaylistDetailPage: React.FC = () => {
   const [isSelectMode, setIsSelectMode] = useState(false);
   const [selectedVideoIds, setSelectedVideoIds] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [showExportModal, setShowExportModal] = useState(false);
   const [undoBulkRemove, setUndoBulkRemove] = useState<{
     playlistId: string;
     previousVideos: YouTubeVideo[];
@@ -305,6 +307,14 @@ export const PlaylistDetailPage: React.FC = () => {
               {!isSelectMode ? (
                 <>
                   <button
+                    onClick={() => setShowExportModal(true)}
+                    disabled={orderedVideos.length === 0}
+                    className="px-3.5 py-2 min-h-[40px] rounded-xl glass-surface text-xs font-medium text-blue-100 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2 transition-colors"
+                  >
+                    <Download className="w-4 h-4" />
+                    Export
+                  </button>
+                  <button
                     onClick={() => setIsSelectMode(true)}
                     disabled={orderedVideos.length === 0}
                     className="px-3.5 py-2 min-h-[40px] rounded-xl glass-surface text-xs font-medium text-blue-100 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2 transition-colors"
@@ -521,6 +531,13 @@ export const PlaylistDetailPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ImportExportModal
+        isOpen={showExportModal}
+        initialTab="export"
+        initialPlaylistId={playlist.id}
+        onClose={() => setShowExportModal(false)}
+      />
     </div>
   );
 };

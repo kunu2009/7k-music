@@ -296,6 +296,61 @@ export function recordTrackSignal(
   );
 }
 
+export function ingestTasteSignalsFromTracks(tracks: YouTubeVideo[]): TasteProfile {
+  const profile = getTasteProfile();
+  if (tracks.length === 0) return profile;
+
+  const nextArtistWeights = { ...profile.artistWeights };
+  const artistMap = new Map<string, DiscoverArtist>(
+    profile.seedArtists.map((a) => [normalizeTextKey(a.name), a])
+  );
+  const songMap = new Map<string, DiscoverSong>(
+    profile.seedSongs.map((s) => [`${normalizeTextKey(s.title)}::${normalizeTextKey(s.artist)}`, s])
+  );
+
+  for (const track of tracks.slice(0, 35)) {
+    const artist = extractPrimaryArtistName(track.channelTitle);
+    if (artist) {
+      nextArtistWeights[artist] = Math.max(
+        4,
+        Math.min(60, (nextArtistWeights[artist] || 0) + 4)
+      );
+      const artKey = normalizeTextKey(artist);
+      if (!artistMap.has(artKey) && artistMap.size < 40) {
+        artistMap.set(artKey, {
+          id: `imp-art-${artKey.replace(/[^a-z0-9]+/g, '-')}`,
+          name: artist,
+          genre: profile.selectedGenres[0] || 'Music',
+          artwork: track.thumbnails?.medium || track.thumbnails?.default || '',
+        });
+      }
+    }
+
+    const songKey = `${normalizeTextKey(track.title)}::${normalizeTextKey(artist || 'Various')}`;
+    if (!songMap.has(songKey) && songMap.size < 50) {
+      songMap.set(songKey, {
+        id: `imp-song-${track.id}`,
+        title: track.title,
+        artist: artist || track.channelTitle,
+        genre: profile.selectedGenres[0] || 'Music',
+        artwork: track.thumbnails?.medium || track.thumbnails?.default || '',
+      });
+    }
+  }
+
+  return saveTasteProfile(
+    {
+      ...profile,
+      hasCompletedOnboarding: true,
+      seedArtists: [...artistMap.values()].slice(0, 40),
+      seedSongs: [...songMap.values()].slice(0, 50),
+      artistWeights: nextArtistWeights,
+      updatedAt: Date.now(),
+    },
+    { markCloudDirty: true, emitEvent: true }
+  );
+}
+
 export function resetHiddenTracks(): TasteProfile {
   const profile = getTasteProfile();
   try {

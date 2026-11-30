@@ -189,6 +189,36 @@ export function usePlaylists() {
     }
   }, [notifyPlaylistPersistError]);
 
+  const createPlaylistWithTracks = useCallback(
+    async (name: string, videos: YouTubeVideo[]) => {
+      try {
+        const playlist = await storage.createPlaylist(name);
+        const deduped: YouTubeVideo[] = [];
+        const seen = new Set<string>();
+        for (const v of videos) {
+          if (v?.id && !seen.has(v.id)) {
+            seen.add(v.id);
+            deduped.push(v);
+          }
+        }
+        const populated: Playlist = {
+          ...playlist,
+          videos: deduped,
+          updatedAt: new Date().toISOString(),
+        };
+        await storage.updatePlaylist(populated);
+        setPlaylists((prev) => sortPlaylists([...prev.filter((p) => p.id !== populated.id), populated]));
+        emitSyncDirty();
+        return populated;
+      } catch (error) {
+        console.error('Error importing playlist:', error);
+        notifyPlaylistPersistError('import playlist');
+        return undefined;
+      }
+    },
+    [notifyPlaylistPersistError]
+  );
+
   const deletePlaylist = useCallback(async (id: string) => {
     try {
       setPlaylists((prev) => prev.filter((playlist) => playlist.id !== id));
@@ -408,6 +438,7 @@ export function usePlaylists() {
     playlists,
     loading,
     createPlaylist,
+    createPlaylistWithTracks,
     deletePlaylist,
     renamePlaylist,
     duplicatePlaylist,

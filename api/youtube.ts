@@ -497,6 +497,15 @@ function collectSearchVideosFromNode(
 
   const record = node as Record<string, unknown>;
 
+  if (record.playlistVideoRenderer && typeof record.playlistVideoRenderer === 'object') {
+    const mapped = mapVideoRenderer(record.playlistVideoRenderer as VideoRenderer);
+    if (mapped && !seen.has(mapped.id)) {
+      seen.add(mapped.id);
+      videos.push(mapped);
+      if (videos.length >= maxResults) return;
+    }
+  }
+
   if (record.videoRenderer && typeof record.videoRenderer === 'object') {
     const mapped = mapVideoRenderer(record.videoRenderer as VideoRenderer);
     if (mapped && !seen.has(mapped.id)) {
@@ -516,7 +525,12 @@ function collectSearchVideosFromNode(
   }
 
   for (const [key, value] of Object.entries(record)) {
-    if (key === 'videoRenderer' || key === 'lockupViewModel' || key === 'trackingParams') {
+    if (
+      key === 'playlistVideoRenderer' ||
+      key === 'videoRenderer' ||
+      key === 'lockupViewModel' ||
+      key === 'trackingParams'
+    ) {
       continue;
     }
     if (value && typeof value === 'object') {
@@ -1051,7 +1065,331 @@ export async function getRelatedMusicVideos(
   return [];
 }
 
+interface ImportPlaylistResult {
+  source: 'spotify' | 'youtube' | 'apple' | 'custom';
+  playlistName: string;
+  totalFound: number;
+  tracks: NormalizedYouTubeVideo[];
+  unresolvedCount: number;
+}
+
+async function resolveSeedBatchToSongs(
+  seeds: Array<{ title: string; artist?: string }>,
+  limit = 35
+): Promise<{ tracks: NormalizedYouTubeVideo[]; unresolvedCount: number }> {
+  const cleanSeeds = seeds
+    .map((s) => ({
+      title: (s.title || '').trim(),
+      artist: (s.artist || '').trim(),
+    }))
+    .filter((s) => s.title.length > 0)
+    .slice(0, limit);
+
+  const results: Array<NormalizedYouTubeVideo | null> = [];
+  const CONCURRENCY = 4;
+
+  for (let i = 0; i < cleanSeeds.length; i += CONCURRENCY) {
+    const batch = cleanSeeds.slice(i, i + CONCURRENCY);
+    const batchResolved = await Promise.all(
+      batch.map(async (seed): Promise<NormalizedYouTubeVideo | null> => {
+        try {
+          const primaryQuery = seed.artist
+            ? `${seed.title} ${seed.artist} official audio`
+            : `${seed.title} song official audio`;
+          let candidates = await scrapeYouTubeSearch(primaryQuery, 5).catch(() => []);
+          if (candidates.length === 0) {
+            const fallbackQuery = seed.artist ? `${seed.title} ${seed.artist}` : seed.title;
+            candidates = await scrapeYouTubeSearch(fallbackQuery, 5).catch(() => []);
+          }
+          const ranked = filterAndRankProperSongs(candidates, {
+            query: `${seed.title} ${seed.artist}`.trim(),
+            maxResults: 3,
+          });
+          const best = ranked[0] || candidates[0];
+          if (!best) return null;
+          return {
+            ...best,
+            title: seed.title,
+            channelTitle: seed.artist || best.channelTitle,
+          };
+        } catch {
+          return null;
+        }
+      })
+    );
+    results.push(...batchResolved);
+  }
+
+  const tracks: NormalizedYouTubeVideo[] = [];
+  const seen = new Set<string>();
+  let unresolvedCount = 0;
+
+  for (const item of results) {
+    if (!item) {
+      unresolvedCount += 1;
+      continue;
+    }
+    if (!seen.has(item.id)) {
+      seen.add(item.id);
+      tracks.push(item);
+    }
+  }
+
+  return { tracks, unresolvedCount };
+}
+
+function extractYouTubePlaylistId(input: string): string | null {
+  const trimmed = input.trim();
+  if (/^(PL|OLAK5uy_|UU|FL)[a-zA-Z0-9_-]{8,}$/.test(trimmed)) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    const listParam = parsed.searchParams.get('list');
+    if (listParam && /^[a-zA-Z0-9_-]{8,}$/.test(listParam)) {
+      return listParam;
+    }
+  } catch {
+    // not a valid URL
+  }
+  return null;
+}
+
+function extractNextDataJson(html: string): Record<string, unknown> | null {
+  const match = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/i);
+  if (!match?.[1]) return null;
+  try {
+    return JSON.parse(match[1]) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+async function importPlaylistFromUrl(rawInput: string): Promise<ImportPlaylistResult> {
+  const cleanInput = rawInput.trim();
+  if (!cleanInput) {
+    throw new Error('Please enter a Spotify, YouTube Music, or Apple Music playlist URL.');
+  }
+
+  // 1) YouTube / YouTube Music playlist URL or direct list ID
+  const ytListId = extractYouTubePlaylistId(cleanInput);
+  if (ytListId) {
+    if (ytListId.startsWith('RD')) {
+      throw new Error('YouTube Mix URLs (RD...) are dynamic. Please share a saved or public playlist URL (PL... or OLAK5uy_...).');
+    }
+
+    const res = await fetch(`https://www.youtube.com/playlist?list=${encodeURIComponent(ytListId)}`, {
+      headers: BROWSER_HEADERS,
+    });
+    if (!res.ok) {
+      throw new Error('Could not reach that YouTube playlist. Make sure it is Public or Unlisted.');
+    }
+
+    const html = await res.text();
+    const data = extractJsonVar(html, 'ytInitialData') as {
+      header?: {
+        playlistHeaderRenderer?: { title?: { simpleText?: string } };
+        pageHeaderRenderer?: { pageTitle?: string };
+      };
+      microformat?: { microformatDataRenderer?: { title?: string } };
+    } | null;
+
+    if (!data) {
+      throw new Error('Could not read playlist tracks. Ensure the playlist is Public or Unlisted.');
+    }
+
+    const rawName =
+      data.header?.playlistHeaderRenderer?.title?.simpleText ||
+      data.header?.pageHeaderRenderer?.pageTitle ||
+      data.microformat?.microformatDataRenderer?.title ||
+      'Imported YouTube Playlist';
+    const playlistName = rawName.replace(/\s*-\s*YouTube$/i, '').trim() || 'Imported YouTube Playlist';
+
+    const tracks: NormalizedYouTubeVideo[] = [];
+    const seen = new Set<string>();
+    collectSearchVideosFromNode(data, tracks, seen, 60);
+
+    if (tracks.length === 0) {
+      throw new Error('No playable tracks found in that playlist (it may be Private or empty).');
+    }
+
+    return {
+      source: 'youtube',
+      playlistName,
+      totalFound: tracks.length,
+      tracks,
+      unresolvedCount: 0,
+    };
+  }
+
+  // Validate HTTP/HTTPS URL before fetching external sources
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(cleanInput);
+  } catch {
+    throw new Error('Invalid link. Paste a full https:// Spotify, YouTube Music, or Apple Music playlist URL.');
+  }
+  if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
+    throw new Error('Only http/https playlist links are supported.');
+  }
+
+  // Resolve short links (spotify.link / sp.ti / music.youtube.com) safely
+  let resolvedUrl = parsedUrl;
+  if (resolvedUrl.hostname === 'spotify.link' || resolvedUrl.hostname.endsWith('.spotify.link')) {
+    const redirected = await fetch(resolvedUrl.toString(), {
+      headers: BROWSER_HEADERS,
+      redirect: 'follow',
+    });
+    try {
+      resolvedUrl = new URL(redirected.url);
+    } catch {
+      // keep original
+    }
+  }
+
+  // 2) Spotify Public Playlist or Album
+  const spotifyMatch = resolvedUrl.pathname.match(/\/(playlist|album)\/([a-zA-Z0-9]{10,})/);
+  if (resolvedUrl.hostname.includes('spotify.com') && spotifyMatch) {
+    const [, kind, spotifyId] = spotifyMatch;
+    const embedUrl = `https://open.spotify.com/embed/${kind}/${spotifyId}`;
+    const res = await fetch(embedUrl, { headers: BROWSER_HEADERS });
+    if (!res.ok) {
+      throw new Error('Could not load Spotify playlist. Make sure it is set to Public.');
+    }
+
+    const html = await res.text();
+    const nextData = extractNextDataJson(html) as {
+      props?: {
+        pageProps?: {
+          state?: {
+            data?: {
+              entity?: {
+                name?: string;
+                title?: string;
+                trackList?: Array<{ title?: string; subtitle?: string }>;
+              };
+            };
+          };
+        };
+      };
+    } | null;
+
+    const entity = nextData?.props?.pageProps?.state?.data?.entity;
+    const rawTracks = entity?.trackList || [];
+    if (rawTracks.length === 0) {
+      throw new Error('No tracks were exposed on that Spotify link. Try exporting CSV via Exportify if the playlist is Private.');
+    }
+
+    const seeds = rawTracks
+      .map((t) => ({
+        title: (t.title || '').trim(),
+        artist: (t.subtitle || '').replace(/\u00a0/g, ' ').trim(),
+      }))
+      .filter((t) => t.title.length > 0);
+
+    const { tracks, unresolvedCount } = await resolveSeedBatchToSongs(seeds, 35);
+    if (tracks.length === 0) {
+      throw new Error('Could not match tracks from that Spotify playlist.');
+    }
+
+    return {
+      source: 'spotify',
+      playlistName: (entity?.name || entity?.title || 'Imported Spotify Playlist').trim(),
+      totalFound: seeds.length,
+      tracks,
+      unresolvedCount,
+    };
+  }
+
+  // 3) Apple Music Public Playlist
+  if (resolvedUrl.hostname.includes('music.apple.com')) {
+    const res = await fetch(resolvedUrl.toString(), { headers: BROWSER_HEADERS });
+    if (!res.ok) {
+      throw new Error('Could not reach that Apple Music playlist.');
+    }
+    const html = await res.text();
+    const titleMatch = html.match(/<title>([^<]+)<\/title>/i);
+    const playlistName =
+      titleMatch?.[1]?.replace(/\s*[-\u2014|]\s*Apple Music.*$/i, '').trim() ||
+      'Imported Apple Music Playlist';
+
+    const scriptMatch = html.match(/<script type="application\/json" id="serialized-server-data">([\s\S]*?)<\/script>/i);
+    const seeds: Array<{ title: string; artist?: string }> = [];
+
+    if (scriptMatch?.[1]) {
+      try {
+        const parsed = JSON.parse(scriptMatch[1]);
+        const collectApple = (node: unknown, depth = 0) => {
+          if (!node || typeof node !== 'object' || depth > 14 || seeds.length >= 35) return;
+          if (Array.isArray(node)) {
+            for (const item of node) collectApple(item, depth + 1);
+            return;
+          }
+          const rec = node as Record<string, unknown>;
+          if (
+            typeof rec.title === 'string' &&
+            typeof rec.artistName === 'string' &&
+            rec.title.trim() &&
+            rec.artistName.trim()
+          ) {
+            seeds.push({ title: rec.title.trim(), artist: rec.artistName.trim() });
+          }
+          for (const val of Object.values(rec)) {
+            if (val && typeof val === 'object') collectApple(val, depth + 1);
+          }
+        };
+        collectApple(parsed);
+      } catch {
+        // fallback below
+      }
+    }
+
+    if (seeds.length === 0) {
+      throw new Error('Could not extract tracks from that Apple Music URL. Try pasting a tracklist or CSV instead.');
+    }
+
+    const { tracks, unresolvedCount } = await resolveSeedBatchToSongs(seeds, 35);
+    return {
+      source: 'apple',
+      playlistName,
+      totalFound: seeds.length,
+      tracks,
+      unresolvedCount,
+    };
+  }
+
+  throw new Error('Unsupported link. Paste a Public Spotify, YouTube / YouTube Music, or Apple Music playlist URL.');
+}
+
 export default async function handler(req: Request, res: Response) {
+  if (req.method === 'POST') {
+    const action = typeof req.query.action === 'string' ? req.query.action : '';
+    if (action === 'resolve-tracks') {
+      try {
+        const body = req.body as { tracks?: Array<{ title?: string; artist?: string }> } | undefined;
+        const incoming = Array.isArray(body?.tracks) ? body.tracks : [];
+        if (incoming.length === 0) {
+          return res.status(400).json({ error: 'Provide an array of { title, artist } tracks to resolve.' });
+        }
+        const seeds = incoming
+          .filter((item): item is { title: string; artist?: string } => typeof item?.title === 'string')
+          .slice(0, 40);
+        const result = await resolveSeedBatchToSongs(seeds, 40);
+        return res.status(200).json({
+          source: 'custom',
+          totalFound: seeds.length,
+          tracks: result.tracks,
+          unresolvedCount: result.unresolvedCount,
+        });
+      } catch (error) {
+        return res.status(500).json({
+          error: error instanceof Error ? error.message : 'Failed to resolve tracks',
+        });
+      }
+    }
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+
   if (req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
@@ -1060,6 +1398,12 @@ export default async function handler(req: Request, res: Response) {
   const maxResults = typeof req.query.maxResults === 'string' ? parseInt(req.query.maxResults, 10) || 20 : 20;
 
   try {
+    if (action === 'import-playlist') {
+      const url = typeof req.query.url === 'string' ? req.query.url : '';
+      const imported = await importPlaylistFromUrl(url);
+      return res.status(200).json(imported);
+    }
+
     if (action === 'home') {
       const regionCode = typeof req.query.regionCode === 'string' ? req.query.regionCode : 'US';
       const recommendedQuery =
