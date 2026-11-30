@@ -10,6 +10,8 @@ import youtubeHandler, { warmYouTubeHomeCache } from "./api/youtube";
 import discoverHandler, { warmDiscoverCatalogCache } from "./api/discover";
 import robotsHandler from "./api/robots";
 import sitemapHandler from "./api/sitemap";
+import androidWrapperHandler from "./api/android-wrapper";
+import androidApkStatusHandler from "./api/android-apk-status";
 
 async function startServer() {
   const app = express();
@@ -23,6 +25,8 @@ async function startServer() {
   app.all("/api/search", searchHandler);
   app.all("/api/youtube", youtubeHandler);
   app.all("/api/discover", discoverHandler);
+  app.all("/api/android-wrapper", androidWrapperHandler);
+  app.all("/api/android-apk-status", androidApkStatusHandler);
   app.all("/api/robots", robotsHandler);
   app.all("/api/sitemap", sitemapHandler);
 

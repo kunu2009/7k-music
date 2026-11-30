@@ -22,6 +22,10 @@ import {
   setWebAudioKeepaliveActive,
   unlockMediaAudioSession,
 } from '@/utils/mediaSessionAnchor';
+import {
+  registerAndroidNativeMediaHandlers,
+  syncAndroidNativeMedia,
+} from '@/utils/androidBridge';
 
 const SearchPage = lazy(() =>
   import('@/pages/SearchPage').then((m) => ({ default: m.SearchPage }))
@@ -96,6 +100,17 @@ function PlayerWrapper() {
   const liveTimeRef = useRef(0);
   const liveDurationRef = useRef(0);
   const lastPosSyncTsRef = useRef(0);
+  const lastNativeSyncRef = useRef<{
+    videoId: string | null;
+    active: boolean;
+    duration: number;
+    ts: number;
+  }>({
+    videoId: null,
+    active: false,
+    duration: 0,
+    ts: 0,
+  });
 
   liveTimeRef.current = currentTime;
   liveDurationRef.current = duration;
@@ -408,6 +423,49 @@ function PlayerWrapper() {
       }
     }
   }, [currentVideo, isPlaying, currentTime, duration, playbackRate]);
+
+  // Register native Android APK wrapper media notification & Bluetooth button callbacks
+  useEffect(() => {
+    return registerAndroidNativeMediaHandlers({
+      onPlay: playDirect,
+      onPause: pauseDirect,
+      onToggle: playPause,
+      onNext: next,
+      onPrevious: previous,
+      onSeekTo: seekTo,
+    });
+  }, [playDirect, pauseDirect, playPause, next, previous, seekTo]);
+
+  // Sync native Android ForegroundService (AudioFocusRequest + WakeLock + MediaSessionCompat)
+  // on track, play-state, duration changes, or every ~5s to avoid spamming startForegroundService.
+  useEffect(() => {
+    const active = Boolean((wantsPlayback || isPlaying) && currentVideo);
+    const nextVideoId = currentVideo?.id ?? null;
+    const prev = lastNativeSyncRef.current;
+    const now = Date.now();
+    const stateChanged =
+      prev.videoId !== nextVideoId ||
+      prev.active !== active ||
+      Math.abs(prev.duration - duration) >= 1;
+
+    if (!stateChanged && now - prev.ts < 5000) {
+      return;
+    }
+
+    lastNativeSyncRef.current = {
+      videoId: nextVideoId,
+      active,
+      duration,
+      ts: now,
+    };
+
+    syncAndroidNativeMedia({
+      video: currentVideo,
+      isPlaying: active,
+      duration,
+      currentTime,
+    });
+  }, [currentVideo, isPlaying, wantsPlayback, duration, currentTime]);
 
   const shellOffsetClass =
     navMode === 'sidebar'

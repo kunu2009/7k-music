@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="36dp"
+    android:height="64dp"
+    android:viewportWidth="36"
+    android:viewportHeight="64">
+    <!-- Pivot base -->
+    <path
+        android:fillColor="#D4AF37"
+        android:pathData="M24,4 A6,6 0 1,1 23.9,4 Z" />
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M24,7.5 A2.5,2.5 0 1,1 23.9,7.5 Z" />
+    <!-- Gold tonearm resting on vinyl groove -->
+    <path
+        android:strokeColor="#FDE68A"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M24,10 L19,36 L11,49" />
+    <!-- Cartridge headshell -->
+    <path
+        android:fillColor="#E2E8F0"
+        android:pathData="M7,46 L14,50 L11,55 L4,51 Z" />
+</vector>

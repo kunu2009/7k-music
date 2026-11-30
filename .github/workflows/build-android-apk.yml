@@ -1,0 +1,121 @@
+name: Build 7K Music Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'android/**'
+      - '.github/workflows/build-android-apk.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Accept Android SDK Licenses
+        run: |
+          if [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          fi
+
+      - name: Prepare Release Signing Keystore
+        id: keystore
+        run: |
+          KEYSTORE_FILE="${{ runner.temp }}/7k-music-release.keystore"
+          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "$KEYSTORE_FILE"
+            echo "store_password=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" >> "$GITHUB_OUTPUT"
+            echo "key_alias=${{ secrets.ANDROID_KEY_ALIAS }}" >> "$GITHUB_OUTPUT"
+            echo "key_password=${{ secrets.ANDROID_KEY_PASSWORD }}" >> "$GITHUB_OUTPUT"
+          else
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_FILE" \
+              -storetype PKCS12 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -alias 7kmusic \
+              -storepass 7kmusic2026 \
+              -keypass 7kmusic2026 \
+              -dname "CN=7K Music, O=7K Studio, L=Web, C=US"
+            echo "store_password=7kmusic2026" >> "$GITHUB_OUTPUT"
+            echo "key_alias=7kmusic" >> "$GITHUB_OUTPUT"
+            echo "key_password=7kmusic2026" >> "$GITHUB_OUTPUT"
+          fi
+          echo "store_file=$KEYSTORE_FILE" >> "$GITHUB_OUTPUT"
+
+      - name: Build Signed Installable APKs
+        working-directory: android
+        env:
+          SIGNING_STORE_FILE: ${{ steps.keystore.outputs.store_file }}
+          SIGNING_STORE_PASSWORD: ${{ steps.keystore.outputs.store_password }}
+          SIGNING_KEY_ALIAS: ${{ steps.keystore.outputs.key_alias }}
+          SIGNING_KEY_PASSWORD: ${{ steps.keystore.outputs.key_password }}
+        run: |
+          gradle assembleRelease assembleDebug
+
+      - name: Publish Installable APK to Website (public/apk)
+        run: |
+          mkdir -p public/apk
+          RELEASE_APK=$(ls android/app/build/outputs/apk/release/*.apk | head -n 1)
+          cp "$RELEASE_APK" public/apk/7k-music-android.apk
+          SIZE_BYTES=$(stat -c%s public/apk/7k-music-android.apk)
+          BUILT_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          cat > public/apk/release.json <<EOF
+          {
+            "version": "2.1.0",
+            "versionCode": 3,
+            "fileName": "7k-music-android.apk",
+            "sizeBytes": $SIZE_BYTES,
+            "builtAt": "$BUILT_AT",
+            "commitSha": "${GITHUB_SHA::7}"
+          }
+          EOF
+
+      - name: Commit Built APK to Repository
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/apk/7k-music-android.apk public/apk/release.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(android): publish installable 7K Music APK [skip ci]"
+            git push
+          fi
+
+      - name: Create GitHub Release with Direct APK Download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="android-v2.1.0-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" \
+            public/apk/7k-music-android.apk \
+            --title "7K Music Android APK (v2.1.0 #${GITHUB_RUN_NUMBER})" \
+            --notes "Signed installable Android APK with native foreground audio focus, wake lock, and lockscreen vinyl player controls." \
+            --latest
+
+      - name: Upload APK Workflow Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: 7k-music-android-apk
+          path: |
+            public/apk/7k-music-android.apk
+            public/apk/release.json
