@@ -17,6 +17,8 @@ declare global {
   interface Window {
     AndroidAudioBridge?: NativeAudioBridge;
     __7kNativeMediaAction?: (action: string, value?: number) => void;
+    __7kNativeInBackground?: boolean;
+    __7kAppBackgroundedAt?: number;
   }
 }
 
@@ -39,7 +41,10 @@ export function syncAndroidNativeMedia(params: {
   }
 
   const origin = window.location.origin;
-  const artworkUrl = `${origin}/api/youtube?action=cover&id=${encodeURIComponent(video.id)}`;
+  const artworkUrl =
+    video.thumbnails?.high ||
+    video.thumbnails?.medium ||
+    `${origin}/api/youtube?action=cover&id=${encodeURIComponent(video.id)}`;
 
   try {
     window.AndroidAudioBridge.syncNowPlaying(

@@ -48,6 +48,7 @@ export function useYouTubePlayer(options: UseYouTubePlayerOptions = {}) {
   const lastMutedRef = useRef<boolean | null>(null);
   const hiddenTransitionTsRef = useRef<number>(0);
   const bgResumeAttemptsRef = useRef<number>(0);
+  const lastLoadTsRef = useRef<number>(0);
 
   const pendingLoadRef = useRef<{
     videoId: string;
@@ -243,13 +244,19 @@ export function useYouTubePlayer(options: UseYouTubePlayerOptions = {}) {
           setStatus('playing');
           setErrorCode(null);
         } else if (state === 2) {
+          const nativeBgTs = window.__7kAppBackgroundedAt || 0;
           const recentlyBackgrounded =
-            document.hidden || Date.now() - hiddenTransitionTsRef.current < 4500;
+            document.hidden ||
+            window.__7kNativeInBackground === true ||
+            Date.now() - Math.max(hiddenTransitionTsRef.current, nativeBgTs) < 6000;
+          const isTrackLoading = Date.now() - lastLoadTsRef.current < 1500;
 
-          if (playbackIntentRef.current && recentlyBackgrounded && scheduleBackgroundResume(ytPlayer)) {
-            setIsPlaying(true);
-            setStatus('playing');
-            return;
+          if (playbackIntentRef.current && (recentlyBackgrounded || isTrackLoading)) {
+            if (scheduleBackgroundResume(ytPlayer)) {
+              setIsPlaying(true);
+              setStatus('playing');
+              return;
+            }
           }
 
           playbackIntentRef.current = false;
@@ -259,8 +266,11 @@ export function useYouTubePlayer(options: UseYouTubePlayerOptions = {}) {
         } else if (state === 3) {
           setStatus('buffering');
         } else if (state === 5 || state === -1) {
+          const nativeBgTs = window.__7kAppBackgroundedAt || 0;
           const recentlyBackgrounded =
-            document.hidden || Date.now() - hiddenTransitionTsRef.current < 4500;
+            document.hidden ||
+            window.__7kNativeInBackground === true ||
+            Date.now() - Math.max(hiddenTransitionTsRef.current, nativeBgTs) < 6000;
           if (playbackIntentRef.current && recentlyBackgrounded && state === -1) {
             scheduleBackgroundResume(ytPlayer);
             return;
@@ -335,6 +345,7 @@ export function useYouTubePlayer(options: UseYouTubePlayerOptions = {}) {
       activeVideoIdRef.current = videoId;
       endedHandledForVideoRef.current = null;
       bgResumeAttemptsRef.current = 0;
+      lastLoadTsRef.current = Date.now();
       clearRescueTimers();
       setErrorCode(null);
       setCurrentTime(startSeconds && startSeconds > 0 ? startSeconds : 0);

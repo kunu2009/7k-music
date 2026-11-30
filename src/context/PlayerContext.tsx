@@ -11,6 +11,7 @@ import {
 } from '@/utils/personalization';
 import { recordListeningProgress } from '@/utils/wrappedStats';
 import { unlockMediaAudioSession } from '@/utils/mediaSessionAnchor';
+import { isAndroidNativeWrapper } from '@/utils/androidBridge';
 
 const PLAYER_PERSISTENCE_KEY = 'player-state-v1';
 const RADIO_PREF_KEY = 'player.radioAutoplay';
@@ -669,7 +670,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const playPause = useCallback(() => {
     const resumeOffset = pendingResumeRef.current?.seekTime;
     pendingResumeRef.current = null;
-    if (!isPlaying) {
+    if (!isPlaying && !isAndroidNativeWrapper()) {
       unlockMediaAudioSession(true);
     }
     togglePlayPause(currentVideo?.id, resumeOffset && resumeOffset > 1 ? resumeOffset : undefined);
@@ -678,7 +679,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const playDirect = useCallback(() => {
     const resumeOffset = pendingResumeRef.current?.seekTime;
     pendingResumeRef.current = null;
-    unlockMediaAudioSession(true);
+    if (!isAndroidNativeWrapper()) {
+      unlockMediaAudioSession(true);
+    }
     play(currentVideo?.id, resumeOffset && resumeOffset > 1 ? resumeOffset : undefined);
   }, [play, currentVideo?.id]);
 

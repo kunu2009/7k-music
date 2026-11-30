@@ -6,8 +6,8 @@ import android.view.View
 import android.webkit.WebView
 
 /**
- * Custom WebView that keeps Chromium's media pipeline active when the screen locks
- * or the app enters the background while music is playing.
+ * Custom WebView that prevents Chromium from detecting background/screen-off
+ * visibility transitions while audio playback or a track session is active.
  */
 class BackgroundAwareWebView @JvmOverloads constructor(
     context: Context,
@@ -18,12 +18,27 @@ class BackgroundAwareWebView @JvmOverloads constructor(
     @Volatile
     var keepActiveInBackground: Boolean = false
 
+    override fun dispatchWindowVisibilityChanged(visibility: Int) {
+        if (keepActiveInBackground && visibility != View.VISIBLE) {
+            super.dispatchWindowVisibilityChanged(View.VISIBLE)
+        } else {
+            super.dispatchWindowVisibilityChanged(visibility)
+        }
+    }
+
     override fun onWindowVisibilityChanged(visibility: Int) {
         if (keepActiveInBackground && visibility != View.VISIBLE) {
-            // Prevent Chromium WebView from suspending HTML5/YouTube media playback on screen lock
             super.onWindowVisibilityChanged(View.VISIBLE)
         } else {
             super.onWindowVisibilityChanged(visibility)
+        }
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        if (keepActiveInBackground && visibility != View.VISIBLE) {
+            super.onVisibilityChanged(changedView, View.VISIBLE)
+        } else {
+            super.onVisibilityChanged(changedView, visibility)
         }
     }
 }

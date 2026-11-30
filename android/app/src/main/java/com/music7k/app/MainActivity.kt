@@ -52,6 +52,7 @@ class AndroidAudioBridge(
         positionSec: Double
     ) {
         activity.updateNativeMediaState(
+            videoId = videoId,
             title = title,
             artist = artist,
             artworkUrl = artworkUrl,
@@ -77,6 +78,9 @@ class MainActivity : AppCompatActivity() {
 
     @Volatile
     private var keepBackgroundAudio = false
+
+    @Volatile
+    private var hasLoadedTrack = false
 
     private val commandReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -115,7 +119,6 @@ class MainActivity : AppCompatActivity() {
             settings.useWideViewPort = true
             settings.loadWithOverviewMode = true
             settings.allowFileAccess = false
-            // Strip "; wv" token so YouTube IFrame & OAuth treat WebView cleanly like mobile Chrome
             settings.userAgentString = settings.userAgentString.replace("; wv)", ")")
 
             CookieManager.getInstance().setAcceptCookie(true)
@@ -223,7 +226,7 @@ class MainActivity : AppCompatActivity() {
                 override fun handleOnBackPressed() {
                     if (webView.canGoBack()) {
                         webView.goBack()
-                    } else if (keepBackgroundAudio) {
+                    } else if (keepBackgroundAudio || hasLoadedTrack) {
                         moveTaskToBack(true)
                     } else {
                         isEnabled = false
@@ -414,6 +417,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun updateNativeMediaState(
+        videoId: String,
         title: String,
         artist: String,
         artworkUrl: String,
@@ -422,12 +426,19 @@ class MainActivity : AppCompatActivity() {
         positionMs: Long
     ) {
         keepBackgroundAudio = isPlaying
+        hasLoadedTrack = videoId.isNotBlank() || title.isNotBlank()
+
         runOnUiThread {
-            webView.keepActiveInBackground = isPlaying
+            webView.keepActiveInBackground = keepBackgroundAudio || hasLoadedTrack
+            if (keepBackgroundAudio) {
+                webView.onResume()
+                webView.resumeTimers()
+            }
         }
 
         val intent = Intent(this, MediaPlaybackService::class.java).apply {
             action = MediaPlaybackService.ACTION_SYNC_STATE
+            putExtra(MediaPlaybackService.EXTRA_VIDEO_ID, videoId)
             putExtra(MediaPlaybackService.EXTRA_TITLE, title)
             putExtra(MediaPlaybackService.EXTRA_ARTIST, artist)
             putExtra(MediaPlaybackService.EXTRA_ARTWORK_URL, artworkUrl)
@@ -435,31 +446,60 @@ class MainActivity : AppCompatActivity() {
             putExtra(MediaPlaybackService.EXTRA_DURATION_MS, durationMs)
             putExtra(MediaPlaybackService.EXTRA_POSITION_MS, positionMs)
         }
-        ContextCompat.startForegroundService(this, intent)
+        try {
+            ContextCompat.startForegroundService(this, intent)
+        } catch (_: Exception) {
+            try {
+                startService(intent)
+            } catch (_: Exception) {
+            }
+        }
     }
 
     fun stopNativeMediaService() {
         keepBackgroundAudio = false
+        hasLoadedTrack = false
         runOnUiThread {
             webView.keepActiveInBackground = false
         }
-        startService(Intent(this, MediaPlaybackService::class.java).setAction(MediaPlaybackService.ACTION_STOP))
+        try {
+            startService(Intent(this, MediaPlaybackService::class.java).setAction(MediaPlaybackService.ACTION_STOP))
+        } catch (_: Exception) {
+        }
     }
 
     override fun onResume() {
         super.onResume()
         webView.onResume()
         webView.resumeTimers()
+        webView.evaluateJavascript(
+            "window.__7kNativeInBackground = false;",
+            null
+        )
     }
 
     override fun onPause() {
-        if (keepBackgroundAudio) {
+        webView.evaluateJavascript(
+            "window.__7kNativeInBackground = true; window.__7kAppBackgroundedAt = Date.now();",
+            null
+        )
+        if (keepBackgroundAudio || hasLoadedTrack) {
+            webView.keepActiveInBackground = true
             webView.onResume()
             webView.resumeTimers()
         } else {
             webView.onPause()
         }
         super.onPause()
+    }
+
+    override fun onStop() {
+        if (keepBackgroundAudio || hasLoadedTrack) {
+            webView.keepActiveInBackground = true
+            webView.onResume()
+            webView.resumeTimers()
+        }
+        super.onStop()
     }
 
     override fun onDestroy() {
@@ -486,6 +526,25 @@ class MainActivity : AppCompatActivity() {
                     arrayOf(Manifest.permission.POST_NOTIFICATIONS),
                     1001
                 )
+            }
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 1001 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            if (hasLoadedTrack) {
+                try {
+                    startService(
+                        Intent(this, MediaPlaybackService::class.java)
+                            .setAction(MediaPlaybackService.ACTION_REFRESH_NOTIFICATION)
+                    )
+                } catch (_: Exception) {
+                }
             }
         }
     }

@@ -13,11 +13,11 @@ import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
@@ -29,7 +29,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
 
-class MediaPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener {
+class MediaPlaybackService : Service() {
 
     companion object {
         const val CHANNEL_ID = "7k_music_playback"
@@ -42,11 +42,13 @@ class MediaPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener 
         const val ACTION_NEXT = "com.music7k.app.ACTION_NEXT"
         const val ACTION_PREVIOUS = "com.music7k.app.ACTION_PREVIOUS"
         const val ACTION_STOP = "com.music7k.app.ACTION_STOP"
+        const val ACTION_REFRESH_NOTIFICATION = "com.music7k.app.ACTION_REFRESH_NOTIFICATION"
 
         const val BROADCAST_WEB_COMMAND = "com.music7k.app.BROADCAST_WEB_COMMAND"
         const val EXTRA_COMMAND = "command"
         const val EXTRA_VALUE = "value"
 
+        const val EXTRA_VIDEO_ID = "videoId"
         const val EXTRA_TITLE = "title"
         const val EXTRA_ARTIST = "artist"
         const val EXTRA_ARTWORK_URL = "artworkUrl"
@@ -55,13 +57,11 @@ class MediaPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener 
         const val EXTRA_POSITION_MS = "positionMs"
     }
 
-    private lateinit var audioManager: AudioManager
+    private lateinit var notificationManager: NotificationManager
     private lateinit var mediaSession: MediaSessionCompat
     private var wakeLock: PowerManager.WakeLock? = null
-    private var audioFocusRequest: AudioFocusRequest? = null
-    private var hasAudioFocus = false
-    private var pausedByFocusLoss = false
 
+    private var currentVideoId = ""
     private var currentTitle = "7K Music"
     private var currentArtist = "Streaming"
     private var currentArtworkUrl = ""
@@ -70,9 +70,11 @@ class MediaPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener 
     private var currentAccentColor: Int = Color.parseColor("#1D4ED8")
     private var isPlaying = false
     private var hasTrack = false
+    private var isForegroundActive = false
     private var durationMs = 0L
     private var positionMs = 0L
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val imageExecutor = Executors.newSingleThreadExecutor()
 
     private val noisyReceiver = object : BroadcastReceiver() {
@@ -85,7 +87,7 @@ class MediaPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener 
 
     override fun onCreate() {
         super.onCreate()
-        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         createNotificationChannel()
         initMediaSession()
         initWakeLock()
@@ -139,6 +141,7 @@ class MediaPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_SYNC_STATE -> {
+                val videoId = intent.getStringExtra(EXTRA_VIDEO_ID) ?: currentVideoId
                 val title = intent.getStringExtra(EXTRA_TITLE) ?: currentTitle
                 val artist = intent.getStringExtra(EXTRA_ARTIST) ?: currentArtist
                 val artworkUrl = intent.getStringExtra(EXTRA_ARTWORK_URL) ?: ""
@@ -146,47 +149,71 @@ class MediaPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener 
                 durationMs = intent.getLongExtra(EXTRA_DURATION_MS, durationMs).coerceAtLeast(0L)
                 positionMs = intent.getLongExtra(EXTRA_POSITION_MS, positionMs).coerceAtLeast(0L)
 
+                val trackChanged = videoId.isNotBlank() && videoId != currentVideoId
+                currentVideoId = videoId
                 currentTitle = title
                 currentArtist = artist
                 isPlaying = nextPlaying
                 hasTrack = true
 
+                // Note: WebView Chromium owns system AudioFocus for its HTML5 video/audio stream.
+                // MediaPlaybackService must NOT call requestAudioFocus separately, otherwise Android
+                // treats WebView and MediaPlaybackService as competing focus holders and triggers
+                // continuous AUDIOFOCUS_LOSS pause loops.
                 if (isPlaying) {
-                    requestAudioFocus()
                     acquireWakeLock()
                 } else {
                     releaseWakeLock()
                 }
 
+                if (trackChanged) {
+                    currentBitmap = null
+                    currentWidgetDiscBitmap = VinylArtworkRenderer.renderDefaultLogoDisc(this)
+                }
+
                 updatePlaybackState()
                 updateMetadata()
-                promoteForegroundNotification()
+                publishNotification()
                 syncHomeWidget()
 
-                if (artworkUrl.isNotBlank() && artworkUrl != currentArtworkUrl) {
+                if (trackChanged || (artworkUrl.isNotBlank() && artworkUrl != currentArtworkUrl)) {
                     currentArtworkUrl = artworkUrl
-                    fetchArtworkAsync(artworkUrl)
+                    fetchArtworkAsync(videoId, artworkUrl)
+                }
+            }
+
+            ACTION_REFRESH_NOTIFICATION -> {
+                if (hasTrack) {
+                    publishNotification()
                 }
             }
 
             ACTION_PLAY -> {
-                promoteForegroundNotification()
+                isPlaying = true
+                acquireWakeLock()
+                updatePlaybackState()
+                publishNotification()
+                syncHomeWidget()
                 dispatchWebCommand("play", 0.0)
             }
             ACTION_PAUSE -> {
-                promoteForegroundNotification()
+                isPlaying = false
+                releaseWakeLock()
+                updatePlaybackState()
+                publishNotification()
+                syncHomeWidget()
                 dispatchWebCommand("pause", 0.0)
             }
             ACTION_TOGGLE -> {
-                promoteForegroundNotification()
+                publishNotification()
                 dispatchWebCommand("toggle", 0.0)
             }
             ACTION_NEXT -> {
-                promoteForegroundNotification()
+                publishNotification()
                 dispatchWebCommand("next", 0.0)
             }
             ACTION_PREVIOUS -> {
-                promoteForegroundNotification()
+                publishNotification()
                 dispatchWebCommand("previous", 0.0)
             }
             ACTION_STOP -> {
@@ -197,69 +224,10 @@ class MediaPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener 
         return START_STICKY
     }
 
-    private fun requestAudioFocus() {
-        if (hasAudioFocus) return
-        val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                .build()
-            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                .setAudioAttributes(attrs)
-                .setAcceptsDelayedFocusGain(true)
-                .setOnAudioFocusChangeListener(this)
-                .build()
-            audioFocusRequest = req
-            audioManager.requestAudioFocus(req)
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.requestAudioFocus(
-                this,
-                AudioManager.STREAM_MUSIC,
-                AudioManager.AUDIOFOCUS_GAIN
-            )
-        }
-        hasAudioFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-    }
-
-    private fun abandonAudioFocus() {
-        if (!hasAudioFocus) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.abandonAudioFocus(this)
-        }
-        hasAudioFocus = false
-    }
-
-    override fun onAudioFocusChange(focusChange: Int) {
-        when (focusChange) {
-            AudioManager.AUDIOFOCUS_LOSS -> {
-                hasAudioFocus = false
-                pausedByFocusLoss = false
-                if (isPlaying) dispatchWebCommand("pause", 0.0)
-            }
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                if (isPlaying) {
-                    pausedByFocusLoss = true
-                    dispatchWebCommand("pause", 0.0)
-                }
-            }
-            AudioManager.AUDIOFOCUS_GAIN -> {
-                hasAudioFocus = true
-                if (pausedByFocusLoss) {
-                    pausedByFocusLoss = false
-                    dispatchWebCommand("play", 0.0)
-                }
-            }
-        }
-    }
-
     private fun acquireWakeLock() {
         try {
             if (wakeLock?.isHeld == false) {
-                wakeLock?.acquire(4 * 60 * 60 * 1000L)
+                wakeLock?.acquire(6 * 60 * 60 * 1000L)
             }
         } catch (_: Exception) {
         }
@@ -298,6 +266,7 @@ class MediaPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener 
 
     private fun updateMetadata() {
         val builder = MediaMetadataCompat.Builder()
+            .putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, currentVideoId.ifBlank { currentTitle })
             .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
             .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist)
             .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, "7K Music")
@@ -306,6 +275,7 @@ class MediaPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener 
         currentBitmap?.let {
             builder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, it)
             builder.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, it)
+            builder.putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, it)
         }
         mediaSession.setMetadata(builder.build())
     }
@@ -324,34 +294,65 @@ class MediaPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener 
         )
     }
 
-    private fun fetchArtworkAsync(artworkUrl: String) {
+    private fun fetchArtworkAsync(expectedVideoId: String, primaryArtworkUrl: String) {
         imageExecutor.execute {
-            try {
-                val url = URL(artworkUrl)
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 5000
-                    readTimeout = 5000
-                    doInput = true
+            val candidates = buildList {
+                if (expectedVideoId.isNotBlank()) {
+                    add("https://i.ytimg.com/vi/$expectedVideoId/hqdefault.jpg")
                 }
-                conn.connect()
-                if (conn.responseCode == HttpURLConnection.HTTP_OK) {
-                    val rawBmp = BitmapFactory.decodeStream(conn.inputStream)
-                    if (rawBmp != null && artworkUrl == currentArtworkUrl) {
-                        val accent = VinylArtworkRenderer.extractAccentColor(rawBmp)
-                        val lockscreenVinyl = VinylArtworkRenderer.renderLockscreenVinyl(rawBmp, accent)
-                        val widgetVinyl = VinylArtworkRenderer.renderTransparentVinylDisc(rawBmp, 320)
-                        if (!rawBmp.isRecycled) rawBmp.recycle()
+                if (primaryArtworkUrl.isNotBlank()) {
+                    add(primaryArtworkUrl)
+                }
+                if (expectedVideoId.isNotBlank()) {
+                    add("https://i.ytimg.com/vi/$expectedVideoId/mqdefault.jpg")
+                }
+            }
 
-                        currentAccentColor = accent
-                        currentBitmap = lockscreenVinyl
-                        currentWidgetDiscBitmap = widgetVinyl
-                        updateMetadata()
-                        promoteForegroundNotification()
-                        syncHomeWidget()
+            var loadedBmp: Bitmap? = null
+            for (candidateUrl in candidates) {
+                try {
+                    val conn = (URL(candidateUrl).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 5000
+                        readTimeout = 5000
+                        instanceFollowRedirects = true
+                        setRequestProperty("User-Agent", "Mozilla/5.0")
+                        doInput = true
                     }
+                    conn.connect()
+                    if (conn.responseCode == HttpURLConnection.HTTP_OK) {
+                        val decoded = BitmapFactory.decodeStream(conn.inputStream)
+                        if (decoded != null) {
+                            loadedBmp = decoded
+                            conn.disconnect()
+                            break
+                        }
+                    }
+                    conn.disconnect()
+                } catch (_: Exception) {
                 }
-                conn.disconnect()
-            } catch (_: Exception) {
+            }
+
+            val rawBmp = loadedBmp ?: return@execute
+            if (expectedVideoId != currentVideoId && primaryArtworkUrl != currentArtworkUrl) {
+                if (!rawBmp.isRecycled) rawBmp.recycle()
+                return@execute
+            }
+
+            val accent = VinylArtworkRenderer.extractAccentColor(rawBmp)
+            val lockscreenVinyl = VinylArtworkRenderer.renderLockscreenVinyl(rawBmp, accent)
+            val widgetVinyl = VinylArtworkRenderer.renderTransparentVinylDisc(rawBmp, 320)
+            if (!rawBmp.isRecycled) rawBmp.recycle()
+
+            mainHandler.post {
+                if (expectedVideoId != currentVideoId && primaryArtworkUrl != currentArtworkUrl) {
+                    return@post
+                }
+                currentAccentColor = accent
+                currentBitmap = lockscreenVinyl
+                currentWidgetDiscBitmap = widgetVinyl
+                updateMetadata()
+                publishNotification()
+                syncHomeWidget()
             }
         }
     }
@@ -397,16 +398,21 @@ class MediaPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener 
             .build()
     }
 
-    private fun promoteForegroundNotification() {
+    private fun publishNotification() {
         val notification = buildNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-            )
+        if (!isForegroundActive) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            isForegroundActive = true
         } else {
-            startForeground(NOTIFICATION_ID, notification)
+            notificationManager.notify(NOTIFICATION_ID, notification)
         }
     }
 
@@ -431,9 +437,9 @@ class MediaPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener 
 
     private fun stopForegroundPlayback() {
         releaseWakeLock()
-        abandonAudioFocus()
         isPlaying = false
         hasTrack = false
+        isForegroundActive = false
         MusicWidgetProvider.updateAllWidgets(
             context = this,
             title = "Tap to Spin a Track",
@@ -457,10 +463,10 @@ class MediaPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener 
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = getString(R.string.notification_channel_desc)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 setShowBadge(false)
             }
-            val nm = getSystemService(NotificationManager::class.java)
-            nm?.createNotificationChannel(channel)
+            notificationManager.createNotificationChannel(channel)
         }
     }
 
@@ -469,11 +475,12 @@ class MediaPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener 
             unregisterReceiver(noisyReceiver)
         } catch (_: Exception) {
         }
+        mainHandler.removeCallbacksAndMessages(null)
         isPlaying = false
         hasTrack = false
+        isForegroundActive = false
         syncHomeWidget()
         releaseWakeLock()
-        abandonAudioFocus()
         mediaSession.isActive = false
         mediaSession.release()
         imageExecutor.shutdownNow()

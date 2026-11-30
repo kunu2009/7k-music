@@ -23,6 +23,7 @@ import {
   unlockMediaAudioSession,
 } from '@/utils/mediaSessionAnchor';
 import {
+  isAndroidNativeWrapper,
   registerAndroidNativeMediaHandlers,
   syncAndroidNativeMedia,
 } from '@/utils/androidBridge';
@@ -135,6 +136,13 @@ function PlayerWrapper() {
   wantsPlaybackRef.current = wantsPlayback;
 
   useEffect(() => {
+    // Inside the native Android APK wrapper, MediaPlaybackService already owns ForegroundService,
+    // WakeLock, and Notification. Running extra WebView silent <audio> competes with YouTube audio focus.
+    if (isAndroidNativeWrapper()) {
+      setWebAudioKeepaliveActive(false);
+      return;
+    }
+
     const audio = createSilentMediaSessionAudio();
     silentAudioRef.current = audio;
 
@@ -157,6 +165,7 @@ function PlayerWrapper() {
   }, []);
 
   useEffect(() => {
+    if (isAndroidNativeWrapper()) return;
     const audio = silentAudioRef.current;
     const active = Boolean((wantsPlayback || isPlaying) && currentVideo);
     setWebAudioKeepaliveActive(active);
@@ -339,7 +348,7 @@ function PlayerWrapper() {
 
   // Register MediaSession metadata & action handlers without recreating on every time tick
   useEffect(() => {
-    if (!('mediaSession' in navigator)) return;
+    if (isAndroidNativeWrapper() || !('mediaSession' in navigator)) return;
     const mediaSession = navigator.mediaSession;
 
     if (!currentVideo) {
@@ -405,7 +414,7 @@ function PlayerWrapper() {
 
   // Sync MediaSession playbackState & throttled positionState smoothly
   useEffect(() => {
-    if (!('mediaSession' in navigator) || !currentVideo) return;
+    if (isAndroidNativeWrapper() || !('mediaSession' in navigator) || !currentVideo) return;
     const mediaSession = navigator.mediaSession;
     mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
 
