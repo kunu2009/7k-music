@@ -298,6 +298,8 @@ class MediaPlaybackService : Service() {
         imageExecutor.execute {
             val candidates = buildList {
                 if (expectedVideoId.isNotBlank()) {
+                    add("https://i.ytimg.com/vi/$expectedVideoId/maxresdefault.jpg")
+                    add("https://i.ytimg.com/vi/$expectedVideoId/sddefault.jpg")
                     add("https://i.ytimg.com/vi/$expectedVideoId/hqdefault.jpg")
                 }
                 if (primaryArtworkUrl.isNotBlank()) {
@@ -321,10 +323,12 @@ class MediaPlaybackService : Service() {
                     conn.connect()
                     if (conn.responseCode == HttpURLConnection.HTTP_OK) {
                         val decoded = BitmapFactory.decodeStream(conn.inputStream)
-                        if (decoded != null) {
+                        if (decoded != null && decoded.width >= 240 && decoded.height >= 160) {
                             loadedBmp = decoded
                             conn.disconnect()
                             break
+                        } else if (decoded != null && !decoded.isRecycled) {
+                            decoded.recycle()
                         }
                     }
                     conn.disconnect()
@@ -339,7 +343,7 @@ class MediaPlaybackService : Service() {
             }
 
             val accent = VinylArtworkRenderer.extractAccentColor(rawBmp)
-            val lockscreenVinyl = VinylArtworkRenderer.renderLockscreenVinyl(rawBmp, accent)
+            val lockscreenCover = VinylArtworkRenderer.renderLockscreenCoverArt(rawBmp, 720)
             val widgetVinyl = VinylArtworkRenderer.renderTransparentVinylDisc(rawBmp, 320)
             if (!rawBmp.isRecycled) rawBmp.recycle()
 
@@ -348,7 +352,7 @@ class MediaPlaybackService : Service() {
                     return@post
                 }
                 currentAccentColor = accent
-                currentBitmap = lockscreenVinyl
+                currentBitmap = lockscreenCover
                 currentWidgetDiscBitmap = widgetVinyl
                 updateMetadata()
                 publishNotification()
@@ -378,7 +382,7 @@ class MediaPlaybackService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(currentTitle)
             .setContentText(currentArtist)
-            .setSubText("7K Music · Vinyl Lockscreen")
+            .setSubText("7K Music")
             .setSmallIcon(R.drawable.ic_music_note)
             .setLargeIcon(currentBitmap)
             .setColor(currentAccentColor)

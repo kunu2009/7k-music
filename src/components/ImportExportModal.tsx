@@ -25,6 +25,7 @@ import {
 } from '@/utils/importExport';
 import { ingestTasteSignalsFromTracks } from '@/utils/personalization';
 import { emitAppNotice } from '@/utils/appNotice';
+import { getTopTenTracks, TOP_TEN_PLAYLIST_ID } from '@/utils/wrappedStats';
 
 interface ImportExportModalProps {
   isOpen: boolean;
@@ -194,16 +195,25 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
     }
   };
 
+  const topTenVideos = getTopTenTracks().map((item) => item.video);
   const selectedPlaylistForExport: Playlist | null =
-    exportTargetId === 'favorites'
+    exportTargetId === TOP_TEN_PLAYLIST_ID
       ? {
-          id: 'favorites',
-          name: 'Liked Songs',
-          videos: favorites,
+          id: TOP_TEN_PLAYLIST_ID,
+          name: 'Top 10',
+          videos: topTenVideos,
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         }
-      : playlists.find((p) => p.id === exportTargetId) || null;
+      : exportTargetId === 'favorites'
+        ? {
+            id: 'favorites',
+            name: 'Liked Songs',
+            videos: favorites,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          }
+        : playlists.find((p) => p.id === exportTargetId) || null;
 
   const handleCopyTracklist = async () => {
     if (!selectedPlaylistForExport || selectedPlaylistForExport.videos.length === 0) return;
@@ -451,6 +461,9 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
                   <option value="full-backup">
                     Full 7K Backup (Taste Profile + {playlists.length} Playlists + {favorites.length} Favorites)
                   </option>
+                  {topTenVideos.length > 0 && (
+                    <option value={TOP_TEN_PLAYLIST_ID}>Top 10 ({topTenVideos.length} ranked tracks)</option>
+                  )}
                   {favorites.length > 0 && (
                     <option value="favorites">Liked Songs ({favorites.length} tracks)</option>
                   )}

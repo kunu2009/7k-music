@@ -63,6 +63,7 @@ interface PlayerContextType {
   isMuted: boolean;
   toggleShuffle: () => void;
   toggleRepeat: () => void;
+  cyclePlayMode: () => void;
   setPlaybackRate: (rate: PlaybackSpeed) => void;
   setSleepTimerMode: (mode: SleepTimerMode) => void;
   toggleRadioAutoplay: () => void;
@@ -758,17 +759,74 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
   }, []);
 
+  const cyclePlayMode = useCallback(() => {
+    if (!shuffle && repeat === 'off') {
+      // Order -> Shuffle
+      if (queue.length > 0) {
+        const rest = queue.filter((v) => v.id !== currentVideo?.id).sort(() => Math.random() - 0.5);
+        setShuffledQueue(currentVideo ? [currentVideo, ...rest] : rest);
+        setCurrentIndex(0);
+      }
+      setShuffle(true);
+      setRepeat('off');
+      setPlayerNotice('Shuffle enabled');
+      return;
+    }
+
+    if (shuffle) {
+      // Shuffle -> Repeat All
+      if (currentVideo) {
+        const idx = queue.findIndex((v) => v.id === currentVideo.id);
+        setCurrentIndex(idx >= 0 ? idx : 0);
+      }
+      setShuffle(false);
+      setRepeat('all');
+      setPlayerNotice('Repeat All');
+      return;
+    }
+
+    if (repeat === 'all') {
+      // Repeat All -> Repeat 1
+      setShuffle(false);
+      setRepeat('one');
+      setPlayerNotice('Repeat One');
+      return;
+    }
+
+    // Repeat 1 -> Normal Order
+    setShuffle(false);
+    setRepeat('off');
+    setPlayerNotice('Normal playback');
+  }, [shuffle, repeat, queue, currentVideo]);
+
   const toggleRadioAutoplay = useCallback(() => {
     setRadioAutoplay((prev) => {
       const nextVal = !prev;
       try {
         localStorage.setItem(RADIO_PREF_KEY, nextVal ? 'true' : 'false');
+        localStorage.setItem('7k-prefs-updated-at', String(Date.now()));
       } catch {
         // ignore
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('7k-sync-dirty'));
       }
       setPlayerNotice(nextVal ? 'Radio Autoplay enabled.' : 'Radio Autoplay paused.');
       return nextVal;
     });
+  }, []);
+
+  useEffect(() => {
+    const onSettingsSync = () => {
+      try {
+        const saved = localStorage.getItem(RADIO_PREF_KEY);
+        setRadioAutoplay(saved === null ? true : saved === 'true');
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('7k-settings-updated', onSettingsSync);
+    return () => window.removeEventListener('7k-settings-updated', onSettingsSync);
   }, []);
 
   const value: PlayerContextType = {
@@ -808,6 +866,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     isMuted,
     toggleShuffle,
     toggleRepeat,
+    cyclePlayMode,
     setPlaybackRate,
     setSleepTimerMode,
     toggleRadioAutoplay,

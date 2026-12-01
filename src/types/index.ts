@@ -265,3 +265,19 @@ export interface WrappedReport {
 export type SleepTimerMode = 'off' | '15' | '30' | '45' | '60' | 'end_of_track';
 export type PlaybackSpeed = 0.75 | 1 | 1.25 | 1.5;
 
+export interface TopTrackEntry {
+  video: YouTubeVideo;
+  plays: number;
+  seconds: number;
+  lastPlayedAt: number;
+}
+
+export interface UserPreferencesSnapshot {
+  navMode?: 'bar' | 'sidebar';
+  stageMode?: 'cover' | 'vinyl' | 'cd' | 'video';
+  videoQuality?: string;
+  dataSaver?: boolean;
+  radioAutoplay?: boolean;
+  updatedAt?: number;
+}
+

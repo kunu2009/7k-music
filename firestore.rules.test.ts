@@ -29,6 +29,8 @@ const VALID_BASE_DOC: Record<string, unknown> = {
   playlists: [],
   wrappedPeriods: {},
   viewedWrappedPeriods: [],
+  topTracks: [],
+  preferences: {},
   clientUpdatedMs: 1700000000000,
   createdAt: '__SERVER_TIME__',
   updatedAt: '__SERVER_TIME__',
@@ -170,4 +172,6 @@ export const CLIENT_CAP_LIMITS = {
   MAX_FAVORITES: 150,
   MAX_PLAYLISTS: 30,
   MAX_VIEWED_WRAPPED: 36,
+  MAX_TOP_TRACKS: 40,
+  MAX_PREFERENCES_KEYS: 10,
 } as const;

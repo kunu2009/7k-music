@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowDown, ArrowLeft, ArrowUp, Check, Download, GripVertical, Heart, Library, Play, Plus, Search, SkipForward, Square, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Check, Download, Flame, GripVertical, Heart, Library, Play, Plus, Search, SkipForward, Square, Trash2, X } from 'lucide-react';
 import { LoadingSpinner, EmptyState } from '@/components/common';
 import { usePlayer } from '@/context/PlayerContext';
 import { useFavorites, usePlaylists } from '@/hooks/useStorage';
-import { YouTubeVideo } from '@/types';
+import { Playlist, TopTrackEntry, YouTubeVideo } from '@/types';
 import { youtubeApi } from '@/utils/youtube';
 import { SectionBackdrop } from '@/components/SectionBackdrop';
 import { ImportExportModal } from '@/components/ImportExportModal';
+import { getTopTenTracks, TOP_TEN_PLAYLIST_ID } from '@/utils/wrappedStats';
 
 export const PlaylistDetailPage: React.FC = () => {
   const navigate = useNavigate();
@@ -28,7 +29,37 @@ export const PlaylistDetailPage: React.FC = () => {
     removedCount: number;
   } | null>(null);
 
-  const playlist = playlists.find((item) => item.id === playlistId);
+  const [topTenEntries, setTopTenEntries] = useState<TopTrackEntry[]>(() => getTopTenTracks());
+
+  useEffect(() => {
+    const refreshTopTen = () => setTopTenEntries(getTopTenTracks());
+    window.addEventListener('7k-top-ten-updated', refreshTopTen);
+    window.addEventListener('7k-library-synced', refreshTopTen);
+    return () => {
+      window.removeEventListener('7k-top-ten-updated', refreshTopTen);
+      window.removeEventListener('7k-library-synced', refreshTopTen);
+    };
+  }, []);
+
+  const isTopTenPlaylist = playlistId === TOP_TEN_PLAYLIST_ID;
+  const topEntryById = useMemo(
+    () => new Map(topTenEntries.map((entry) => [entry.video.id, entry])),
+    [topTenEntries]
+  );
+
+  const playlist: Playlist | undefined = useMemo(() => {
+    if (isTopTenPlaylist) {
+      return {
+        id: TOP_TEN_PLAYLIST_ID,
+        name: 'Top 10',
+        videos: topTenEntries.map((entry) => entry.video),
+        createdAt: '',
+        updatedAt: '',
+      };
+    }
+    return playlists.find((item) => item.id === playlistId);
+  }, [isTopTenPlaylist, topTenEntries, playlists, playlistId]);
+
   const isFiltering = searchQuery.trim().length > 0;
 
   const filteredVideos = useMemo(() => {
@@ -240,7 +271,7 @@ export const PlaylistDetailPage: React.FC = () => {
     setUndoBulkRemove(null);
   };
 
-  if (loading) {
+  if (loading && !isTopTenPlaylist) {
     return (
       <div className="app-page">
         <div className="container mx-auto px-4">
@@ -297,9 +328,14 @@ export const PlaylistDetailPage: React.FC = () => {
 
           <div className="relative z-[1] flex flex-wrap items-start sm:items-center justify-between gap-3">
             <div className="min-w-0">
-              <h1 className="text-2xl sm:text-3xl font-bold text-white mb-1 truncate">{playlist.name}</h1>
+              <div className="flex items-center gap-2 mb-1">
+                {isTopTenPlaylist && <Flame className="w-6 h-6 text-emerald-300 shrink-0" />}
+                <h1 className="text-2xl sm:text-3xl font-bold text-white truncate">{playlist.name}</h1>
+              </div>
               <p className="text-blue-100/75 text-xs sm:text-sm tabular-nums">
-                {orderedVideos.length} {orderedVideos.length === 1 ? 'track' : 'tracks'}
+                {isTopTenPlaylist
+                  ? `${orderedVideos.length} ${orderedVideos.length === 1 ? 'track' : 'tracks'} · Ranked live by play count`
+                  : `${orderedVideos.length} ${orderedVideos.length === 1 ? 'track' : 'tracks'}`}
               </p>
             </div>
 
@@ -314,14 +350,16 @@ export const PlaylistDetailPage: React.FC = () => {
                     <Download className="w-4 h-4" />
                     Export
                   </button>
-                  <button
-                    onClick={() => setIsSelectMode(true)}
-                    disabled={orderedVideos.length === 0}
-                    className="px-3.5 py-2 min-h-[40px] rounded-xl glass-surface text-xs font-medium text-blue-100 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2 transition-colors"
-                  >
-                    <Square className="w-4 h-4" />
-                    Select
-                  </button>
+                  {!isTopTenPlaylist && (
+                    <button
+                      onClick={() => setIsSelectMode(true)}
+                      disabled={orderedVideos.length === 0}
+                      className="px-3.5 py-2 min-h-[40px] rounded-xl glass-surface text-xs font-medium text-blue-100 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2 transition-colors"
+                    >
+                      <Square className="w-4 h-4" />
+                      Select
+                    </button>
+                  )}
                   <button
                     onClick={handlePlayAll}
                     disabled={orderedVideos.length === 0}
@@ -390,18 +428,24 @@ export const PlaylistDetailPage: React.FC = () => {
 
         {orderedVideos.length === 0 ? (
           <EmptyState
-            icon={<Library className="w-14 h-14" />}
-            title="No tracks in this playlist"
-            description="Add songs from home or search to start building this playlist."
+            icon={isTopTenPlaylist ? <Flame className="w-14 h-14" /> : <Library className="w-14 h-14" />}
+            title={isTopTenPlaylist ? 'Your Top 10 chart is empty' : 'No tracks in this playlist'}
+            description={
+              isTopTenPlaylist
+                ? 'Play songs across 7K Music and your most-played tracks will automatically climb here.'
+                : 'Add songs from home or search to start building this playlist.'
+            }
           />
         ) : (
           <div className="space-y-3">
             {filteredVideos.map((video) => {
               const index = orderedVideos.findIndex((item) => item.id === video.id);
+              const topEntry = isTopTenPlaylist ? topEntryById.get(video.id) : undefined;
+              const listenedMins = topEntry ? Math.floor(topEntry.seconds / 60) : 0;
               return (
               <div
                 key={video.id}
-                draggable={!isFiltering}
+                draggable={!isTopTenPlaylist && !isFiltering}
                 onDragStart={() => handleDragStart(video.id)}
                 onDragOver={(event) => handleDragOver(event, video.id)}
                 onDrop={(event) => {
@@ -413,7 +457,19 @@ export const PlaylistDetailPage: React.FC = () => {
                 } ${draggingId === video.id ? 'opacity-60' : ''} ${selectedVideoIds.includes(video.id) ? 'ring-2 ring-white/70' : ''}`}
               >
                 <div className="flex items-center gap-3 min-w-0 flex-1">
-                  {isSelectMode ? (
+                  {isTopTenPlaylist ? (
+                    <div
+                      className={`w-8 sm:w-10 text-center font-bold tabular-nums shrink-0 ${
+                        index === 0
+                          ? 'text-lg sm:text-xl text-emerald-300'
+                          : index < 3
+                            ? 'text-base sm:text-lg text-blue-200'
+                            : 'text-sm text-blue-100/70'
+                      }`}
+                    >
+                      #{index + 1}
+                    </div>
+                  ) : isSelectMode ? (
                     <button
                       onClick={() => toggleSelectedVideo(video.id)}
                       className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 transition-colors shrink-0"
@@ -450,32 +506,43 @@ export const PlaylistDetailPage: React.FC = () => {
                   </button>
 
                   <div className="min-w-0 flex-1">
-                    <p className="text-[11px] text-blue-100/55 tabular-nums mb-0.5">#{index + 1}</p>
+                    {!isTopTenPlaylist && (
+                      <p className="text-[11px] text-blue-100/55 tabular-nums mb-0.5">#{index + 1}</p>
+                    )}
                     <h3 className="text-white text-sm sm:text-base font-semibold line-clamp-2">{video.title}</h3>
-                    <p className="text-xs text-blue-100/70 truncate mt-0.5">
+                    <p className="text-xs text-blue-100/70 truncate mt-0.5 tabular-nums">
                       {video.channelTitle}
                       {video.duration ? ` · ${youtubeApi.formatDuration(video.duration)}` : ''}
+                      {topEntry
+                        ? ` · ${topEntry.plays} ${topEntry.plays === 1 ? 'play' : 'plays'}${
+                            listenedMins >= 1 ? ` · ${listenedMins}m` : ''
+                          }`
+                        : ''}
                     </p>
                   </div>
                 </div>
 
                 <div className="flex items-center justify-end gap-1 border-t border-white/5 pt-2 sm:border-t-0 sm:pt-0 shrink-0">
-                  <button
-                    onClick={() => void moveVideoByStep(video.id, -1)}
-                    disabled={isSelectMode || isFiltering || index === 0}
-                    className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl hover:bg-white/10 transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
-                    aria-label={`Move ${video.title} up`}
-                  >
-                    <ArrowUp className="w-4 h-4 text-blue-100" />
-                  </button>
-                  <button
-                    onClick={() => void moveVideoByStep(video.id, 1)}
-                    disabled={isSelectMode || isFiltering || index === orderedVideos.length - 1}
-                    className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl hover:bg-white/10 transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
-                    aria-label={`Move ${video.title} down`}
-                  >
-                    <ArrowDown className="w-4 h-4 text-blue-100" />
-                  </button>
+                  {!isTopTenPlaylist && (
+                    <>
+                      <button
+                        onClick={() => void moveVideoByStep(video.id, -1)}
+                        disabled={isSelectMode || isFiltering || index === 0}
+                        className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl hover:bg-white/10 transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
+                        aria-label={`Move ${video.title} up`}
+                      >
+                        <ArrowUp className="w-4 h-4 text-blue-100" />
+                      </button>
+                      <button
+                        onClick={() => void moveVideoByStep(video.id, 1)}
+                        disabled={isSelectMode || isFiltering || index === orderedVideos.length - 1}
+                        className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl hover:bg-white/10 transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
+                        aria-label={`Move ${video.title} down`}
+                      >
+                        <ArrowDown className="w-4 h-4 text-blue-100" />
+                      </button>
+                    </>
+                  )}
                   <button
                     onClick={() => void handleToggleFavorite(video)}
                     disabled={isSelectMode}
@@ -484,14 +551,16 @@ export const PlaylistDetailPage: React.FC = () => {
                   >
                     <Heart className={`w-4 h-4 ${isFavorite(video.id) ? 'text-rose-400 fill-rose-400' : 'text-blue-100'}`} />
                   </button>
-                  <button
-                    onClick={() => void handleRemoveVideo(video.id)}
-                    disabled={isSelectMode}
-                    className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl hover:bg-rose-500/20 text-blue-100 hover:text-rose-300 transition-colors"
-                    aria-label={`Remove ${video.title} from playlist`}
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {!isTopTenPlaylist && (
+                    <button
+                      onClick={() => void handleRemoveVideo(video.id)}
+                      disabled={isSelectMode}
+                      className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl hover:bg-rose-500/20 text-blue-100 hover:text-rose-300 transition-colors"
+                      aria-label={`Remove ${video.title} from playlist`}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                   <button
                     onClick={() => handlePlayNext(video)}
                     disabled={isSelectMode}

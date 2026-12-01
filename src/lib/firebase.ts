@@ -12,7 +12,14 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { PeriodListeningBucket, Playlist, TasteProfile, YouTubeVideo } from '@/types';
+import {
+  PeriodListeningBucket,
+  Playlist,
+  TasteProfile,
+  TopTrackEntry,
+  UserPreferencesSnapshot,
+  YouTubeVideo,
+} from '@/types';
 
 const app = initializeApp(firebaseConfig);
 
@@ -114,6 +121,8 @@ export interface CloudUserProfileDoc {
   playlists: Playlist[];
   wrappedPeriods: Record<string, PeriodListeningBucket>;
   viewedWrappedPeriods: string[];
+  topTracks?: TopTrackEntry[];
+  preferences?: UserPreferencesSnapshot;
   clientUpdatedMs: number;
   createdAt?: Timestamp | unknown;
   updatedAt?: Timestamp | unknown;
@@ -140,6 +149,8 @@ export interface CompactSyncInput {
   playlists: Playlist[];
   wrappedPeriods: Record<string, PeriodListeningBucket>;
   viewedWrappedPeriods: string[];
+  topTracks: TopTrackEntry[];
+  preferences: UserPreferencesSnapshot;
   clientUpdatedMs: number;
 }
 
@@ -160,6 +171,32 @@ function sanitizeMutableFields(data: CompactSyncInput) {
   const compactWrappedEntries = Object.entries(data.wrappedPeriods || {})
     .sort((a, b) => a[0].localeCompare(b[0]))
     .slice(-18);
+
+  const cleanTopTracks: TopTrackEntry[] = (data.topTracks || [])
+    .filter((entry) => entry?.video?.id)
+    .slice(0, 40)
+    .map((entry) => ({
+      video: compactVideoForCloud(entry.video),
+      plays: Math.max(0, Math.round(entry.plays || 0)),
+      seconds: Math.max(0, Math.round(entry.seconds || 0)),
+      lastPlayedAt: Math.max(0, Math.round(entry.lastPlayedAt || 0)),
+    }));
+
+  const rawPrefs = data.preferences || {};
+  const cleanPreferences: UserPreferencesSnapshot = {
+    navMode: rawPrefs.navMode === 'sidebar' ? 'sidebar' : 'bar',
+    stageMode:
+      rawPrefs.stageMode === 'vinyl' ||
+      rawPrefs.stageMode === 'cd' ||
+      rawPrefs.stageMode === 'video' ||
+      rawPrefs.stageMode === 'cover'
+        ? rawPrefs.stageMode
+        : 'cover',
+    videoQuality: typeof rawPrefs.videoQuality === 'string' ? rawPrefs.videoQuality.slice(0, 24) : 'auto',
+    dataSaver: Boolean(rawPrefs.dataSaver),
+    radioAutoplay: rawPrefs.radioAutoplay !== false,
+    updatedAt: Math.max(0, Math.round(rawPrefs.updatedAt || Date.now())),
+  };
 
   return {
     hasCompletedOnboarding: !!tasteProfile.hasCompletedOnboarding,
@@ -192,6 +229,8 @@ function sanitizeMutableFields(data: CompactSyncInput) {
     })),
     wrappedPeriods: Object.fromEntries(compactWrappedEntries),
     viewedWrappedPeriods: (data.viewedWrappedPeriods || []).map((v) => v.slice(0, 32)).slice(-36),
+    topTracks: cleanTopTracks,
+    preferences: cleanPreferences,
     clientUpdatedMs: Math.max(0, Math.round(data.clientUpdatedMs)),
     updatedAt: serverTimestamp(),
   };

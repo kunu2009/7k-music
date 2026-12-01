@@ -3,6 +3,7 @@ package com.music7k.app
 import android.Manifest
 import android.animation.ObjectAnimator
 import android.annotation.SuppressLint
+import android.app.Dialog
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -14,8 +15,10 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Message
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.animation.LinearInterpolator
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -75,6 +78,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var errorOverlay: FrameLayout
     private lateinit var errorTextView: TextView
     private var logoSpinAnimator: ObjectAnimator? = null
+    private var authDialog: Dialog? = null
 
     @Volatile
     private var keepBackgroundAudio = false
@@ -110,6 +114,8 @@ class MainActivity : AppCompatActivity() {
         webView = BackgroundAwareWebView(this).apply {
             setBackgroundColor(Color.parseColor("#050915"))
             overScrollMode = View.OVER_SCROLL_NEVER
+            isFocusable = true
+            isFocusableInTouchMode = true
 
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -119,12 +125,76 @@ class MainActivity : AppCompatActivity() {
             settings.useWideViewPort = true
             settings.loadWithOverviewMode = true
             settings.allowFileAccess = false
+            settings.setSupportMultipleWindows(true)
+            settings.javaScriptCanOpenWindowsAutomatically = true
             settings.userAgentString = settings.userAgentString.replace("; wv)", ")")
 
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
 
-            webChromeClient = WebChromeClient()
+            webChromeClient = object : WebChromeClient() {
+                override fun onCreateWindow(
+                    view: WebView?,
+                    isDialog: Boolean,
+                    isUserGesture: Boolean,
+                    resultMsg: Message?
+                ): Boolean {
+                    val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                    val popupWebView = WebView(this@MainActivity).apply {
+                        setBackgroundColor(Color.parseColor("#050915"))
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.databaseEnabled = true
+                        settings.setSupportMultipleWindows(true)
+                        settings.javaScriptCanOpenWindowsAutomatically = true
+                        settings.userAgentString = settings.userAgentString.replace("; wv)", ")")
+                        CookieManager.getInstance().setAcceptCookie(true)
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onCloseWindow(window: WebView?) {
+                                authDialog?.dismiss()
+                                authDialog = null
+                                destroy()
+                            }
+                        }
+
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(
+                                v: WebView?,
+                                req: WebResourceRequest?
+                            ): Boolean = false
+                        }
+                    }
+
+                    authDialog?.dismiss()
+                    val dialog = Dialog(this@MainActivity, android.R.style.Theme_DeviceDefault_NoActionBar).apply {
+                        setContentView(
+                            popupWebView,
+                            ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                        )
+                        setOnDismissListener {
+                            popupWebView.destroy()
+                            if (authDialog === this) {
+                                authDialog = null
+                            }
+                        }
+                    }
+                    authDialog = dialog
+                    dialog.show()
+                    transport.webView = popupWebView
+                    resultMsg.sendToTarget()
+                    return true
+                }
+
+                override fun onCloseWindow(window: WebView?) {
+                    authDialog?.dismiss()
+                    authDialog = null
+                }
+            }
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
@@ -169,6 +239,9 @@ class MainActivity : AppCompatActivity() {
                             host.endsWith("youtu.be") ||
                             host.endsWith("ytimg.com") ||
                             host.endsWith("google.com") ||
+                            host.endsWith("googleusercontent.com") ||
+                            host.endsWith("gstatic.com") ||
+                            host.endsWith("googleapis.com") ||
                             host.endsWith("firebaseapp.com")
 
                     if (isInternalOrMedia) {
@@ -260,6 +333,8 @@ class MainActivity : AppCompatActivity() {
                 )
             )
             isClickable = true
+            isFocusable = false
+            isFocusableInTouchMode = false
         }
 
         val column = LinearLayout(this).apply {
@@ -341,6 +416,8 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(Color.parseColor("#050915"))
             visibility = View.GONE
             isClickable = true
+            isFocusable = false
+            isFocusableInTouchMode = false
         }
 
         val column = LinearLayout(this).apply {
@@ -411,7 +488,9 @@ class MainActivity : AppCompatActivity() {
             .setDuration(280L)
             .withEndAction {
                 logoSpinAnimator?.cancel()
+                splashOverlay.isClickable = false
                 splashOverlay.visibility = View.GONE
+                webView.requestFocus()
             }
             .start()
     }
@@ -503,6 +582,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        authDialog?.dismiss()
+        authDialog = null
         logoSpinAnimator?.cancel()
         try {
             unregisterReceiver(commandReceiver)

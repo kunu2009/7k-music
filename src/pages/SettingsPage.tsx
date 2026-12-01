@@ -6,13 +6,16 @@ import {
   ChevronRight,
   Cloud,
   Download,
+  Flame,
   Gauge,
   LayoutPanelLeft,
+  Library,
   LogIn,
   LogOut,
   PanelBottom,
   RefreshCw,
   ShieldCheck,
+  SlidersHorizontal,
   Smartphone,
   Sparkles,
   Upload,
@@ -20,12 +23,18 @@ import {
 } from 'lucide-react';
 import { useLayout, NavMode } from '@/context/LayoutContext';
 import { useAuthSync } from '@/context/AuthSyncContext';
+import { useFavorites, usePlaylists } from '@/hooks/useStorage';
 import { PWAInstallButton } from '@/components/PWAInstallButton';
 import { usePWAInstall } from '@/hooks/usePWAInstall';
 import { WrappedModal } from '@/components/WrappedModal';
 import { ImportExportModal } from '@/components/ImportExportModal';
-import { WrappedReport } from '@/types';
-import { getAllHistoricalWrappedReports } from '@/utils/wrappedStats';
+import { TasteProfile, TopTrackEntry, WrappedReport } from '@/types';
+import { getTasteProfile } from '@/utils/personalization';
+import {
+  getAllHistoricalWrappedReports,
+  getTopTenTracks,
+  TOP_TEN_PLAYLIST_ID,
+} from '@/utils/wrappedStats';
 import { SectionBackdrop } from '@/components/SectionBackdrop';
 
 type Quality = 'auto' | 'small' | 'medium' | 'large' | 'hd720';
@@ -60,11 +69,35 @@ const NAV_OPTIONS: Array<{
 
 export const SettingsPage: React.FC = () => {
   const { navMode, setNavMode } = useLayout();
-  const { user, syncStatus, lastSyncedAt, signInWithGoogle, signOutUser, syncNow } = useAuthSync();
+  const { user, syncStatus, lastSyncedAt, signInWithGoogle, signOutUser, syncNow, pullFromCloud } =
+    useAuthSync();
+  const { playlists } = usePlaylists();
+  const { favorites } = useFavorites();
   const { isInstalled } = usePWAInstall();
 
-  const [quality, setQuality] = useState<Quality>('auto');
-  const [dataSaver, setDataSaver] = useState(false);
+  const [quality, setQuality] = useState<Quality>(() => {
+    try {
+      return (localStorage.getItem('player.videoQuality') as Quality | null) || 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
+  const [dataSaver, setDataSaver] = useState(() => {
+    try {
+      return localStorage.getItem('player.dataSaver') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [stageModeLabel, setStageModeLabel] = useState<string>(() => {
+    try {
+      return localStorage.getItem('player.stageHardwareMode') || 'cover';
+    } catch {
+      return 'cover';
+    }
+  });
+  const [topTen, setTopTen] = useState<TopTrackEntry[]>(() => getTopTenTracks());
+  const [tasteProfile, setTasteProfile] = useState<TasteProfile>(() => getTasteProfile());
   const [savedToast, setSavedToast] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
   const [importExportTab, setImportExportTab] = useState<'import' | 'export' | null>(null);
@@ -74,14 +107,32 @@ export const SettingsPage: React.FC = () => {
   );
 
   useEffect(() => {
-    const storedQuality = (localStorage.getItem('player.videoQuality') as Quality | null) || 'auto';
-    const storedDataSaver = localStorage.getItem('player.dataSaver') === 'true';
-    setQuality(storedQuality);
-    setDataSaver(storedDataSaver);
-
+    const syncLocalSettings = () => {
+      try {
+        setQuality((localStorage.getItem('player.videoQuality') as Quality | null) || 'auto');
+        setDataSaver(localStorage.getItem('player.dataSaver') === 'true');
+        setStageModeLabel(localStorage.getItem('player.stageHardwareMode') || 'cover');
+      } catch {
+        // ignore
+      }
+    };
     const refreshReports = () => setWrappedState(getAllHistoricalWrappedReports());
+    const refreshTopTen = () => setTopTen(getTopTenTracks());
+    const refreshTaste = () => setTasteProfile(getTasteProfile());
+
     window.addEventListener('7k-library-synced', refreshReports);
-    return () => window.removeEventListener('7k-library-synced', refreshReports);
+    window.addEventListener('7k-library-synced', refreshTopTen);
+    window.addEventListener('7k-top-ten-updated', refreshTopTen);
+    window.addEventListener('7k-taste-updated', refreshTaste);
+    window.addEventListener('7k-settings-updated', syncLocalSettings);
+
+    return () => {
+      window.removeEventListener('7k-library-synced', refreshReports);
+      window.removeEventListener('7k-library-synced', refreshTopTen);
+      window.removeEventListener('7k-top-ten-updated', refreshTopTen);
+      window.removeEventListener('7k-taste-updated', refreshTaste);
+      window.removeEventListener('7k-settings-updated', syncLocalSettings);
+    };
   }, []);
 
   const flashSaved = () => {
@@ -91,29 +142,47 @@ export const SettingsPage: React.FC = () => {
 
   const handleQualityChange = (next: Quality) => {
     setQuality(next);
-    localStorage.setItem('player.videoQuality', next);
+    try {
+      localStorage.setItem('player.videoQuality', next);
+      localStorage.setItem('7k-prefs-updated-at', String(Date.now()));
+    } catch {
+      // ignore
+    }
+    window.dispatchEvent(new Event('7k-settings-updated'));
+    window.dispatchEvent(new CustomEvent('7k-sync-dirty'));
     flashSaved();
   };
 
   const handleDataSaverToggle = (checked: boolean) => {
     setDataSaver(checked);
-    localStorage.setItem('player.dataSaver', checked ? 'true' : 'false');
+    try {
+      localStorage.setItem('player.dataSaver', checked ? 'true' : 'false');
+      localStorage.setItem('7k-prefs-updated-at', String(Date.now()));
+    } catch {
+      // ignore
+    }
     window.dispatchEvent(new Event('7k-settings-updated'));
+    window.dispatchEvent(new CustomEvent('7k-sync-dirty'));
     flashSaved();
   };
 
   const syncSubtitle = user
     ? syncStatus === 'syncing'
-      ? 'Syncing profile…'
+      ? 'Syncing account, preferences & rankings…'
       : syncStatus === 'error'
-        ? 'Sync paused — local data is safe'
+        ? 'Cloud sync paused — local library is safe'
         : lastSyncedAt
-          ? `Last synced ${new Date(lastSyncedAt).toLocaleTimeString([], {
+          ? `Synced at ${new Date(lastSyncedAt).toLocaleTimeString([], {
               hour: '2-digit',
               minute: '2-digit',
             })}`
-          : 'Synced cleanly (1 compact cloud profile)'
-    : 'Local-first storage active. Sign in optionally to sync taste & library across devices.';
+          : 'Synced cleanly'
+    : 'Sign in with Google to sync your profile, preferences, Top 10 rankings, playlists, and likes across web and Android.';
+
+  const totalPlaysTracked = topTen.reduce((acc, item) => acc + (item.plays || 0), 0);
+  const formattedStageName = stageModeLabel.charAt(0).toUpperCase() + stageModeLabel.slice(1);
+  const formattedQualityLabel =
+    QUALITY_OPTIONS.find((opt) => opt.value === quality)?.label || 'Auto';
 
   return (
     <div className="app-page px-4 sm:px-6 pt-5 md:pt-7">
@@ -123,7 +192,7 @@ export const SettingsPage: React.FC = () => {
           {savedToast && <span className="text-xs font-medium text-emerald-300">Saved</span>}
         </div>
 
-        {/* Optional Google Cloud Sync */}
+        {/* Google Account & Unified Cloud Sync */}
         <section className="relative overflow-hidden glass-surface rounded-3xl p-5 space-y-4">
           <SectionBackdrop
             art="denimStars"
@@ -133,71 +202,153 @@ export const SettingsPage: React.FC = () => {
           <div className="relative z-[1] flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Cloud className="w-4 h-4 text-blue-200" />
-              <h2 className="text-sm font-semibold text-white">Account & Low-Quota Sync</h2>
+              <h2 className="text-sm font-semibold text-white">Account &amp; Cloud Sync</h2>
             </div>
-            <span className="text-[11px] font-medium px-2.5 py-1 rounded-lg bg-white/8 text-blue-100/80">
-              {user ? 'Google Connected' : 'Local-First'}
+            <span
+              className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg ${
+                user
+                  ? 'bg-emerald-400/15 text-emerald-200 border border-emerald-300/25'
+                  : 'bg-white/8 text-blue-100/80'
+              }`}
+            >
+              {user ? 'Google Connected' : 'Local Only'}
             </span>
           </div>
 
-          <div className="relative z-[1]">
-          {user ? (
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-blue-200/15 bg-white/5 p-3.5">
-              <div className="flex items-center gap-3 min-w-0">
-                {user.photoURL ? (
-                  <img
-                    src={user.photoURL}
-                    alt={user.displayName || 'Account'}
-                    className="w-10 h-10 rounded-full object-cover shrink-0"
-                  />
-                ) : (
-                  <div className="w-10 h-10 rounded-full bg-blue-400/20 flex items-center justify-center text-sm font-bold text-white shrink-0">
-                    {(user.displayName || 'U')[0]}
+          <div className="relative z-[1] space-y-3.5">
+            {user ? (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-blue-200/15 bg-white/5 p-3.5 sm:p-4">
+                  <div className="flex items-center gap-3 min-w-0">
+                    {user.photoURL ? (
+                      <img
+                        src={user.photoURL}
+                        alt={user.displayName || 'Account'}
+                        referrerPolicy="no-referrer"
+                        className="w-12 h-12 rounded-full object-cover shrink-0 border border-white/20"
+                      />
+                    ) : (
+                      <div className="w-12 h-12 rounded-full bg-blue-400/20 flex items-center justify-center text-base font-bold text-white shrink-0">
+                        {(user.displayName || user.email || 'U')[0].toUpperCase()}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-white truncate">
+                        {user.displayName || 'Google Listener'}
+                      </p>
+                      {user.email && (
+                        <p className="text-xs text-blue-100/75 truncate">{user.email}</p>
+                      )}
+                      <p className="text-[11px] text-blue-100/60 truncate mt-0.5">{syncSubtitle}</p>
+                    </div>
                   </div>
-                )}
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-white truncate">
-                    {user.displayName || 'Google Listener'}
-                  </p>
-                  <p className="text-xs text-blue-100/65 truncate">{syncSubtitle}</p>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void syncNow()}
+                      disabled={syncStatus === 'syncing'}
+                      className="min-h-[40px] px-3.5 rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 transition-colors disabled:opacity-60"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`}
+                      />
+                      <span>Sync Now</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void pullFromCloud()}
+                      disabled={syncStatus === 'syncing'}
+                      className="min-h-[40px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-blue-200/15 text-xs font-medium text-white inline-flex items-center gap-1.5 transition-colors disabled:opacity-60"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Pull Cloud</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void signOutUser()}
+                      className="min-h-[40px] px-3.5 rounded-xl text-xs font-medium text-rose-200/85 hover:bg-rose-500/15 inline-flex items-center gap-1.5 transition-colors"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>Sign Out</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Unified Cloud Data Summary */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <Link
+                    to={`/playlists/${TOP_TEN_PLAYLIST_ID}`}
+                    className="rounded-xl border border-emerald-300/20 bg-white/[0.04] hover:bg-white/[0.08] px-3.5 py-2.5 flex items-start gap-2.5 transition-colors min-w-0"
+                  >
+                    <Flame className="w-4 h-4 text-emerald-300 mt-0.5 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-white">Top 10 Playlist Rank</p>
+                      <p className="text-[11px] text-blue-100/70 truncate tabular-nums mt-0.5">
+                        {topTen.length > 0
+                          ? `#1 ${topTen[0].video.title} (${totalPlaysTracked} plays tracked)`
+                          : 'No ranked plays yet'}
+                      </p>
+                    </div>
+                  </Link>
+
+                  <div className="rounded-xl border border-blue-200/12 bg-white/[0.04] px-3.5 py-2.5 flex items-start gap-2.5 min-w-0">
+                    <SlidersHorizontal className="w-4 h-4 text-blue-200 mt-0.5 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-white">Synced Preferences</p>
+                      <p className="text-[11px] text-blue-100/70 truncate mt-0.5">
+                        {formattedStageName} player · {navMode === 'sidebar' ? 'Sidebar' : 'Bar'} · {formattedQualityLabel}
+                        {dataSaver ? ' · Data Saver' : ''}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-blue-200/12 bg-white/[0.04] px-3.5 py-2.5 flex items-start gap-2.5 min-w-0">
+                    <Library className="w-4 h-4 text-blue-200 mt-0.5 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-white">Library &amp; Likes</p>
+                      <p className="text-[11px] text-blue-100/70 truncate tabular-nums mt-0.5">
+                        {playlists.length} playlists · {favorites.length} favorites
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-blue-200/12 bg-white/[0.04] px-3.5 py-2.5 flex items-start gap-2.5 min-w-0">
+                    <Sparkles className="w-4 h-4 text-cyan-300 mt-0.5 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-white">Taste Profile</p>
+                      <p className="text-[11px] text-blue-100/70 truncate tabular-nums mt-0.5">
+                        {tasteProfile.selectedGenres.length} genres · {tasteProfile.seedArtists.length} artists
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="space-y-3 rounded-2xl border border-blue-200/15 bg-white/5 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="space-y-1 max-w-md">
+                    <p className="text-sm font-semibold text-white">Sign in to unify your library</p>
+                    <p className="text-xs text-blue-100/75 leading-relaxed">{syncSubtitle}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void signInWithGoogle()}
+                    className="min-h-[46px] px-5 rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <LogIn className="w-4 h-4" />
+                    <span>Sign in with Google</span>
+                  </button>
+                </div>
+
+                <div className="pt-2 border-t border-white/10 grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] text-blue-100/70">
+                  <span>Account Info</span>
+                  <span>Player Preferences</span>
+                  <span>Top 10 Play Ranks</span>
+                  <span>Playlists &amp; Taste</span>
                 </div>
               </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => void syncNow()}
-                  disabled={syncStatus === 'syncing'}
-                  className="min-h-[40px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-blue-200/15 text-xs font-medium text-white inline-flex items-center gap-1.5 transition-colors"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
-                  <span>Sync Now</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void signOutUser()}
-                  className="min-h-[40px] px-3.5 rounded-xl text-xs font-medium text-rose-200/85 hover:bg-rose-500/15 inline-flex items-center gap-1.5 transition-colors"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Sign Out</span>
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-blue-200/12 bg-white/5 p-4">
-              <p className="text-xs text-blue-100/75 max-w-md leading-relaxed">
-                {syncSubtitle}
-              </p>
-              <button
-                type="button"
-                onClick={() => void signInWithGoogle()}
-                className="min-h-[42px] px-4 rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs font-bold inline-flex items-center gap-2 transition-colors whitespace-nowrap"
-              >
-                <LogIn className="w-4 h-4" />
-                <span>Sign in with Google</span>
-              </button>
-            </div>
-          )}
+            )}
           </div>
         </section>
 

@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { usePlaylists } from '@/hooks/useStorage';
-import { LoadingSpinner, EmptyState } from '@/components/common';
-import { ArrowDown, ArrowUp, ArrowUpDown, Copy, GripVertical, Library, Pencil, Plus, Trash2 } from 'lucide-react';
-import { Playlist } from '@/types';
+import { usePlayer } from '@/context/PlayerContext';
+import { LoadingSpinner } from '@/components/common';
+import { ArrowDown, ArrowUp, ArrowUpDown, Copy, Flame, GripVertical, Library, Pencil, Play, Plus, Trash2 } from 'lucide-react';
+import { Playlist, TopTrackEntry } from '@/types';
 import { SectionBackdrop } from '@/components/SectionBackdrop';
 import { ImportExportModal } from '@/components/ImportExportModal';
+import { getTopTenTracks, TOP_TEN_PLAYLIST_ID } from '@/utils/wrappedStats';
 
 export const PlaylistsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -18,16 +20,28 @@ export const PlaylistsPage: React.FC = () => {
     duplicatePlaylist,
     reorderPlaylists,
   } = usePlaylists();
+  const { playVideo } = usePlayer();
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [importExportTab, setImportExportTab] = useState<'import' | 'export' | null>(null);
   const [playlistName, setPlaylistName] = useState('');
   const [orderedPlaylists, setOrderedPlaylists] = useState<Playlist[]>([]);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [topTenEntries, setTopTenEntries] = useState<TopTrackEntry[]>(() => getTopTenTracks());
 
   useEffect(() => {
     setOrderedPlaylists(playlists);
   }, [playlists]);
+
+  useEffect(() => {
+    const refreshTopTen = () => setTopTenEntries(getTopTenTracks());
+    window.addEventListener('7k-top-ten-updated', refreshTopTen);
+    window.addEventListener('7k-library-synced', refreshTopTen);
+    return () => {
+      window.removeEventListener('7k-top-ten-updated', refreshTopTen);
+      window.removeEventListener('7k-library-synced', refreshTopTen);
+    };
+  }, []);
 
   const handleCreatePlaylist = async () => {
     if (playlistName.trim()) {
@@ -161,16 +175,6 @@ export const PlaylistsPage: React.FC = () => {
         {/* Content */}
         {loading ? (
           <LoadingSpinner size="lg" text="Loading playlists..." />
-        ) : orderedPlaylists.length === 0 ? (
-          <EmptyState
-            icon={<Library className="w-14 h-14" />}
-            title="No Playlists Yet"
-            description="Create a playlist or import directly from Spotify, YouTube Music, or CSV/JSON."
-            action={{
-              label: 'Import Playlist',
-              onClick: () => setImportExportTab('import'),
-            }}
-          />
         ) : (
           <section className="relative overflow-hidden rounded-3xl border border-blue-200/16 bg-[#071026]/55 p-4 sm:p-6">
             <SectionBackdrop
@@ -180,6 +184,43 @@ export const PlaylistsPage: React.FC = () => {
               scrimClassName="bg-gradient-to-br from-[#050b1b]/92 via-[#07112a]/80 to-[#050b1c]/90"
             />
             <div className="relative z-[1] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+              {/* Smart Auto-Ranked Top 10 Card */}
+              <div
+                onClick={() => navigate(`/playlists/${TOP_TEN_PLAYLIST_ID}`)}
+                className="glass-surface rounded-2xl p-4 sm:p-5 transition-colors cursor-pointer group interactive-lift min-w-0 border border-emerald-300/25"
+              >
+                <div className="flex items-start justify-between gap-2 mb-3">
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Flame className="w-9 h-9 text-emerald-300" />
+                    <span className="text-[11px] uppercase tracking-wider font-semibold text-emerald-200/80">
+                      Auto-Ranked
+                    </span>
+                  </div>
+                  {topTenEntries.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const videos = topTenEntries.map((item) => item.video);
+                        if (videos.length > 0) playVideo(videos[0], videos);
+                      }}
+                      aria-label="Play Top 10"
+                      className="min-h-[38px] min-w-[38px] rounded-xl bg-emerald-300 hover:bg-white text-slate-950 inline-flex items-center justify-center transition-colors"
+                    >
+                      <Play className="w-4 h-4 fill-slate-950 ml-0.5" />
+                    </button>
+                  )}
+                </div>
+                <h3 className="text-white font-semibold text-base sm:text-lg mb-1 truncate">
+                  Top 10
+                </h3>
+                <p className="text-emerald-100/75 text-xs sm:text-sm tabular-nums truncate">
+                  {topTenEntries.length > 0
+                    ? `${topTenEntries.length} tracks · #1: ${topTenEntries[0].video.title} (${topTenEntries[0].plays} plays)`
+                    : 'Play songs to rank your top 10'}
+                </p>
+              </div>
+
             {orderedPlaylists.map((playlist) => (
               <div
                 key={playlist.id}

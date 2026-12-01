@@ -30,14 +30,26 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setNavModeState(mode);
     try {
       localStorage.setItem(NAV_MODE_STORAGE_KEY, mode);
+      localStorage.setItem('7k-prefs-updated-at', String(Date.now()));
     } catch {
       // Ignore storage write errors
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('7k-sync-dirty'));
     }
   };
 
   useEffect(() => {
     document.documentElement.dataset.navMode = navMode;
   }, [navMode]);
+
+  useEffect(() => {
+    const syncFromStorage = () => {
+      setNavModeState(getInitialNavMode());
+    };
+    window.addEventListener('7k-settings-updated', syncFromStorage);
+    return () => window.removeEventListener('7k-settings-updated', syncFromStorage);
+  }, []);
 
   return (
     <LayoutContext.Provider value={{ navMode, setNavMode }}>

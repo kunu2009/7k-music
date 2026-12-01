@@ -3,19 +3,25 @@ import { useNavigate } from 'react-router-dom';
 import {
   Bell,
   BellRing,
+  Check,
   ChevronDown,
   Disc,
   Disc3,
   FileText,
   Gauge,
   Heart,
+  Image as ImageIcon,
   ListMusic,
   MonitorPlay,
   Moon,
+  MoreHorizontal,
   Pause,
   Play,
+  Plus,
   Radio,
   Repeat,
+  Repeat1,
+  Share,
   Shuffle,
   SkipBack,
   SkipForward,
@@ -26,17 +32,29 @@ import {
 import { usePlayer } from '@/context/PlayerContext';
 import { useFavorites } from '@/hooks/useStorage';
 import { triggerHaptic } from '@/utils/feedback';
+import { emitAppNotice } from '@/utils/appNotice';
 import { LyricsSuggestion, lyricsApi } from '@/utils/lyrics';
 import { musicBrainzApi } from '@/utils/musicbrainz';
 import { PlaybackSpeed, SleepTimerMode } from '@/types';
 import { OptimizedArtwork } from '@/components/OptimizedArtwork';
 import { useCoverPalette } from '@/hooks/useCoverPalette';
 
-type StageMode = 'vinyl' | 'cd' | 'video';
+type StageMode = 'cover' | 'vinyl' | 'cd' | 'video';
 
 const SPEED_OPTIONS: PlaybackSpeed[] = [0.75, 1, 1.25, 1.5];
 const VIEW_MODE_KEY = 'player.stageHardwareMode';
 const TRACK_NOTIFY_KEY = 'player.trackNotifications';
+
+const STAGE_STYLE_OPTIONS: Array<{
+  mode: StageMode;
+  label: string;
+  icon: typeof Disc3;
+}> = [
+  { mode: 'cover', label: 'Cover', icon: ImageIcon },
+  { mode: 'vinyl', label: 'Vinyl', icon: Disc3 },
+  { mode: 'cd', label: 'CD', icon: Disc },
+  { mode: 'video', label: 'Video', icon: MonitorPlay },
+];
 
 const SLEEP_OPTIONS: Array<{ mode: SleepTimerMode; label: string }> = [
   { mode: 'off', label: 'Off' },
@@ -80,8 +98,7 @@ export function NowPlayingPage() {
     sleepTimerMode,
     sleepRemainingSeconds,
     radioAutoplay,
-    toggleShuffle,
-    toggleRepeat,
+    cyclePlayMode,
     setPlaybackRate,
     setSleepTimerMode,
     toggleRadioAutoplay,
@@ -94,10 +111,12 @@ export function NowPlayingPage() {
   const [stageMode, setStageMode] = useState<StageMode>(() => {
     try {
       const saved = localStorage.getItem(VIEW_MODE_KEY);
-      if (saved === 'cd' || saved === 'video' || saved === 'vinyl') return saved;
-      return 'vinyl';
+      if (saved === 'cover' || saved === 'cd' || saved === 'video' || saved === 'vinyl') {
+        return saved;
+      }
+      return 'cover';
     } catch {
-      return 'vinyl';
+      return 'cover';
     }
   });
   const [trackAlertsEnabled, setTrackAlertsEnabled] = useState<boolean>(() => {
@@ -113,9 +132,11 @@ export function NowPlayingPage() {
   });
 
   const [coverImgFailed, setCoverImgFailed] = useState(false);
+  const [isLetterboxedCover, setIsLetterboxedCover] = useState(false);
   const [isSeeking, setIsSeeking] = useState(false);
   const [previewTime, setPreviewTime] = useState<number | null>(null);
-  const [activePopover, setActivePopover] = useState<'speed' | 'sleep' | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
   const [showInfoPanel, setShowInfoPanel] = useState(false);
   const [lyrics, setLyrics] = useState<string>('');
   const [lyricsLoading, setLyricsLoading] = useState(false);
@@ -135,6 +156,7 @@ export function NowPlayingPage() {
 
   useEffect(() => {
     setCoverImgFailed(false);
+    setIsLetterboxedCover(false);
   }, [currentVideo?.id]);
 
   useEffect(() => {
@@ -142,6 +164,38 @@ export function NowPlayingPage() {
       navigate('/');
     }
   }, [currentVideo, navigate]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [menuOpen]);
+
+  useEffect(() => {
+    const syncStageFromStorage = () => {
+      try {
+        const saved = localStorage.getItem(VIEW_MODE_KEY);
+        if (saved === 'cover' || saved === 'cd' || saved === 'video' || saved === 'vinyl') {
+          setStageMode(saved);
+        }
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('7k-settings-updated', syncStageFromStorage);
+    return () => window.removeEventListener('7k-settings-updated', syncStageFromStorage);
+  }, []);
+
+  useEffect(() => {
+    if (!shareFeedback) return;
+    const timer = window.setTimeout(() => setShareFeedback(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [shareFeedback]);
 
   // Subtle OS/Browser track-change notification when user enabled Track Alerts
   useEffect(() => {
@@ -220,8 +274,12 @@ export function NowPlayingPage() {
     setStageMode(mode);
     try {
       localStorage.setItem(VIEW_MODE_KEY, mode);
+      localStorage.setItem('7k-prefs-updated-at', String(Date.now()));
     } catch {
       // ignore
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('7k-sync-dirty'));
     }
   };
 
@@ -255,6 +313,37 @@ export function NowPlayingPage() {
     } else {
       await addFavorite(currentVideo);
     }
+  };
+
+  const handleShareTrack = async () => {
+    const shareUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(currentVideo.id)}`;
+    const shareTitle = `${currentVideo.title} — ${currentVideo.channelTitle}`;
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: shareTitle,
+          text: `Listening to ${shareTitle} on 7K Music`,
+          url: shareUrl,
+        });
+        return;
+      } catch {
+        // User canceled or native share unsupported in WebView; try clipboard fallback
+      }
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(`${shareTitle} ${shareUrl}`);
+        setShareFeedback('Link copied');
+        emitAppNotice('Track link copied to clipboard');
+        return;
+      } catch {
+        // ignore clipboard failure
+      }
+    }
+    setShareFeedback('Ready to share');
+    emitAppNotice(shareUrl);
   };
 
   const handlePickSuggestion = async (suggestion: LyricsSuggestion) => {
@@ -297,13 +386,15 @@ export function NowPlayingPage() {
   };
 
   const formatTime = (seconds: number) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
+    const safe = Math.max(0, Math.floor(seconds));
+    const mins = Math.floor(safe / 60);
+    const secs = safe % 60;
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
   const activeTime = previewTime ?? currentTime;
   const progress = duration > 0 ? Math.min(100, Math.max(0, (activeTime / duration) * 100)) : 0;
+  const remainingTime = duration > 0 ? Math.max(0, duration - activeTime) : 0;
   const isLoadingState = playerStatus === 'loading' || playerStatus === 'buffering';
 
   const withHaptic = (action: () => void, intensity: 'light' | 'medium' = 'light') => () => {
@@ -313,10 +404,16 @@ export function NowPlayingPage() {
 
   const sleepStatusLabel =
     sleepTimerMode === 'end_of_track'
-      ? 'End'
+      ? 'End of track'
       : sleepRemainingSeconds !== null
-        ? `${Math.ceil(sleepRemainingSeconds / 60)}m`
-        : 'Sleep';
+        ? `${Math.ceil(sleepRemainingSeconds / 60)}m left`
+        : 'Off';
+
+  const contextHeading = favorite
+    ? 'Liked Songs'
+    : queue.length > 1
+      ? 'Playing Queue'
+      : 'Now Playing';
 
   // High-res cover artwork with same-origin fallback for crisp square->round cropping
   const primaryCoverUrl =
@@ -328,133 +425,346 @@ export function NowPlayingPage() {
     : primaryCoverUrl;
 
   const supportsWebNotifications = typeof Notification !== 'undefined';
+  const isCoverMode = stageMode === 'cover';
+  const playModeActive = shuffle || repeat !== 'off';
+  const playModeLabel = shuffle
+    ? 'Shuffle'
+    : repeat === 'all'
+      ? 'Repeat All'
+      : repeat === 'one'
+        ? 'Repeat 1'
+        : 'Order';
 
   return (
-    <div className="relative w-full min-h-[100dvh] md:min-h-[calc(100dvh-4rem)] overflow-x-clip px-4 sm:px-6 pt-2.5 sm:pt-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-6 text-white flex flex-col justify-between">
+    <div className="relative w-full min-h-[100dvh] md:min-h-[calc(100dvh-4rem)] overflow-x-clip px-5 sm:px-6 pt-[calc(0.65rem+env(safe-area-inset-top))] md:pt-4 pb-[calc(1.1rem+env(safe-area-inset-bottom))] md:pb-5 text-white flex flex-col justify-between">
       {/* Full-Bleed Dynamic Cover-Color Immersion Canvas */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 z-0 overflow-hidden transition-all duration-1000 ease-out"
         style={{
-          background: `linear-gradient(170deg, ${palette.canvasTop} 0%, ${palette.canvasMid} 54%, ${palette.canvasBottom} 100%)`,
+          background: isCoverMode
+            ? `linear-gradient(180deg, ${palette.canvasTop} 0%, ${palette.canvasMid} 52%, ${palette.canvasBottom} 100%)`
+            : `linear-gradient(170deg, ${palette.canvasTop} 0%, ${palette.canvasMid} 54%, ${palette.canvasBottom} 100%)`,
         }}
       >
         <img
           src={discCoverUrl}
           alt=""
           referrerPolicy="no-referrer"
-          className="w-full h-full object-cover opacity-[0.30] blur-3xl scale-125 transition-opacity duration-700"
+          className={`w-full h-full object-cover blur-3xl scale-125 transition-opacity duration-700 ${
+            isCoverMode ? 'opacity-[0.14]' : 'opacity-[0.30]'
+          }`}
         />
         <div
           className="absolute inset-0 transition-all duration-1000 ease-out"
           style={{
-            background: `radial-gradient(740px 500px at 50% 24%, rgba(${palette.primaryRgb}, 0.44), transparent 64%), radial-gradient(600px 460px at 82% 78%, rgba(${palette.secondaryRgb}, 0.28), transparent 62%), linear-gradient(180deg, rgba(0, 0, 0, 0.08) 0%, rgba(0, 0, 0, 0.34) 100%)`,
+            background: isCoverMode
+              ? `radial-gradient(680px 440px at 50% 24%, rgba(${palette.primaryRgb}, 0.24), transparent 66%), linear-gradient(180deg, rgba(0, 0, 0, 0.04) 0%, rgba(0, 0, 0, 0.28) 100%)`
+              : `radial-gradient(740px 500px at 50% 24%, rgba(${palette.primaryRgb}, 0.44), transparent 64%), radial-gradient(600px 460px at 82% 78%, rgba(${palette.secondaryRgb}, 0.28), transparent 62%), linear-gradient(180deg, rgba(0, 0, 0, 0.08) 0%, rgba(0, 0, 0, 0.34) 100%)`,
           }}
         />
       </div>
 
       {/* Main Single-Viewport Stage */}
-      <div className="relative mx-auto w-full max-w-lg lg:max-w-5xl flex-1 flex flex-col justify-between gap-2 sm:gap-4 min-h-0">
-        {/* Top Minimal Chrome: Close · Vinyl / CD / Video Switcher · Alerts & Lyrics */}
-        <header className="relative z-[2] flex items-center justify-between gap-2 shrink-0">
+      <div className="relative mx-auto w-full max-w-md lg:max-w-5xl flex-1 flex flex-col justify-between gap-2 sm:gap-4 min-h-0">
+        {/* Top Minimal Chrome: Down Arrow (Home) · Context Label · 3-Dot Action Menu */}
+        <header className="relative z-30 flex items-center justify-between gap-2 shrink-0 h-12">
           <button
             type="button"
-            onClick={withHaptic(() => navigate(-1))}
-            aria-label="Close player"
-            className="w-10 h-10 rounded-full bg-black/20 hover:bg-black/35 border border-white/15 backdrop-blur-md inline-flex items-center justify-center text-white/90 hover:text-white transition-colors shrink-0"
+            onClick={withHaptic(() => navigate('/'))}
+            aria-label="Go to home"
+            className="min-w-[44px] min-h-[44px] -ml-2 rounded-full hover:bg-white/10 active:bg-white/15 inline-flex items-center justify-center text-white/95 transition-colors shrink-0"
           >
-            <ChevronDown className="w-5 h-5" />
+            <ChevronDown className="w-6 h-6" />
           </button>
 
-          <div
-            role="tablist"
-            aria-label="Player display style"
-            className="inline-flex items-center gap-0.5 p-1 rounded-full bg-black/30 border border-white/15 backdrop-blur-md"
-          >
+          <p className="text-xs sm:text-sm font-semibold tracking-wide text-white/95 truncate text-center px-2">
+            {contextHeading}
+          </p>
+
+          <div className="relative shrink-0">
             <button
               type="button"
-              role="tab"
-              aria-selected={stageMode === 'vinyl'}
-              onClick={withHaptic(() => handleSwitchStageMode('vinyl'))}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all ${
-                stageMode === 'vinyl' ? 'bg-white text-slate-950 shadow-sm' : 'text-white/75 hover:text-white'
-              }`}
+              onClick={withHaptic(() => setMenuOpen((prev) => !prev))}
+              aria-label="Player options"
+              aria-expanded={menuOpen}
+              aria-haspopup="menu"
+              className="min-w-[44px] min-h-[44px] -mr-2 rounded-full hover:bg-white/10 active:bg-white/15 inline-flex items-center justify-center text-white/95 transition-colors"
             >
-              <Disc3 className="w-3.5 h-3.5" />
-              <span>Vinyl</span>
+              <MoreHorizontal className="w-5 h-5" />
             </button>
 
-            <button
-              type="button"
-              role="tab"
-              aria-selected={stageMode === 'cd'}
-              onClick={withHaptic(() => handleSwitchStageMode('cd'))}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all ${
-                stageMode === 'cd' ? 'bg-white text-slate-950 shadow-sm' : 'text-white/75 hover:text-white'
-              }`}
-            >
-              <Disc className="w-3.5 h-3.5" />
-              <span>CD</span>
-            </button>
+            {menuOpen && (
+              <>
+                <div
+                  aria-hidden="true"
+                  onClick={() => setMenuOpen(false)}
+                  className="fixed inset-0 z-30"
+                />
+                <div
+                  role="menu"
+                  aria-label="Player customization and tools"
+                  className="absolute right-0 top-12 z-40 w-[min(86vw,320px)] rounded-2xl border bg-slate-950/92 backdrop-blur-2xl shadow-[0_24px_60px_rgba(0,0,0,0.65)] p-3.5 space-y-3.5 text-white"
+                  style={{ borderColor: 'rgba(255, 255, 255, 0.16)' }}
+                >
+                  {/* Style Switcher: Cover / Vinyl / CD / Video */}
+                  <div className="space-y-1.5">
+                    <span className="block text-[11px] font-semibold uppercase tracking-wider text-white/55 px-1">
+                      Player Style
+                    </span>
+                    <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-white/[0.06] border border-white/10">
+                      {STAGE_STYLE_OPTIONS.map(({ mode, label, icon: Icon }) => {
+                        const active = stageMode === mode;
+                        return (
+                          <button
+                            key={mode}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={active}
+                            onClick={withHaptic(() => {
+                              handleSwitchStageMode(mode);
+                              setMenuOpen(false);
+                            })}
+                            className={`flex flex-col items-center justify-center gap-1 py-2 px-1 min-h-[44px] rounded-lg text-[11px] font-semibold transition-colors ${
+                              active
+                                ? 'bg-white text-slate-950 shadow-sm'
+                                : 'text-white/75 hover:text-white hover:bg-white/[0.08]'
+                            }`}
+                          >
+                            <Icon className="w-4 h-4" />
+                            <span>{label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-            <button
-              type="button"
-              role="tab"
-              aria-selected={stageMode === 'video'}
-              onClick={withHaptic(() => handleSwitchStageMode('video'))}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all ${
-                stageMode === 'video' ? 'bg-white text-slate-950 shadow-sm' : 'text-white/75 hover:text-white'
-              }`}
-            >
-              <MonitorPlay className="w-3.5 h-3.5" />
-              <span>Video</span>
-            </button>
-          </div>
+                  {/* Quick Toggles: Share, Lyrics, Notifications, Radio, Sound */}
+                  <div className="space-y-1 border-t border-white/10 pt-2">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={withHaptic(() => {
+                        setMenuOpen(false);
+                        void handleShareTrack();
+                      })}
+                      className="w-full flex items-center justify-between gap-3 px-2.5 min-h-[44px] rounded-xl hover:bg-white/10 text-sm font-medium transition-colors text-left"
+                    >
+                      <span className="inline-flex items-center gap-2.5">
+                        <Share className="w-4 h-4 text-white/75" />
+                        <span>Share Track</span>
+                      </span>
+                      <span className="text-xs font-semibold text-white/50">Link</span>
+                    </button>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {supportsWebNotifications && (
-              <button
-                type="button"
-                onClick={withHaptic(() => void handleToggleTrackAlerts())}
-                aria-label={trackAlertsEnabled ? 'Disable track alerts' : 'Enable track alerts'}
-                title="Track alerts"
-                className="w-10 h-10 rounded-full border border-white/15 bg-black/20 hover:bg-black/35 backdrop-blur-md inline-flex items-center justify-center transition-colors"
-                style={{
-                  borderColor: trackAlertsEnabled ? palette.borderTint : undefined,
-                  color: trackAlertsEnabled ? palette.primary : 'rgba(255, 255, 255, 0.88)',
-                }}
-              >
-                {trackAlertsEnabled ? <BellRing className="w-4 h-4" /> : <Bell className="w-4 h-4" />}
-              </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={withHaptic(() => {
+                        setShowInfoPanel((v) => !v);
+                        setMenuOpen(false);
+                      })}
+                      className="w-full flex items-center justify-between gap-3 px-2.5 min-h-[44px] rounded-xl hover:bg-white/10 text-sm font-medium transition-colors text-left"
+                    >
+                      <span className="inline-flex items-center gap-2.5">
+                        <FileText className="w-4 h-4 text-white/75" />
+                        <span>Lyrics &amp; Credits</span>
+                      </span>
+                      <span
+                        className="text-xs font-semibold"
+                        style={{ color: showInfoPanel ? palette.primary : 'rgba(255,255,255,0.5)' }}
+                      >
+                        {showInfoPanel ? 'Open' : 'View'}
+                      </span>
+                    </button>
+
+                    {supportsWebNotifications && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={withHaptic(() => {
+                          void handleToggleTrackAlerts();
+                        })}
+                        className="w-full flex items-center justify-between gap-3 px-2.5 min-h-[44px] rounded-xl hover:bg-white/10 text-sm font-medium transition-colors text-left"
+                      >
+                        <span className="inline-flex items-center gap-2.5">
+                          {trackAlertsEnabled ? (
+                            <BellRing className="w-4 h-4" style={{ color: palette.primary }} />
+                          ) : (
+                            <Bell className="w-4 h-4 text-white/75" />
+                          )}
+                          <span>Track Notifications</span>
+                        </span>
+                        <span
+                          className="text-xs font-semibold"
+                          style={{
+                            color: trackAlertsEnabled ? palette.primary : 'rgba(255,255,255,0.5)',
+                          }}
+                        >
+                          {trackAlertsEnabled ? 'On' : 'Off'}
+                        </span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={withHaptic(toggleRadioAutoplay)}
+                      className="w-full flex items-center justify-between gap-3 px-2.5 min-h-[44px] rounded-xl hover:bg-white/10 text-sm font-medium transition-colors text-left"
+                    >
+                      <span className="inline-flex items-center gap-2.5">
+                        <Radio
+                          className="w-4 h-4"
+                          style={{ color: radioAutoplay ? palette.primary : 'rgba(255,255,255,0.75)' }}
+                        />
+                        <span>Radio Autoplay</span>
+                      </span>
+                      <span
+                        className="text-xs font-semibold"
+                        style={{ color: radioAutoplay ? palette.primary : 'rgba(255,255,255,0.5)' }}
+                      >
+                        {radioAutoplay ? 'On' : 'Off'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={withHaptic(toggleMute)}
+                      className="w-full flex items-center justify-between gap-3 px-2.5 min-h-[44px] rounded-xl hover:bg-white/10 text-sm font-medium transition-colors text-left"
+                    >
+                      <span className="inline-flex items-center gap-2.5">
+                        {isMuted ? (
+                          <VolumeX className="w-4 h-4 text-rose-300" />
+                        ) : (
+                          <Volume2 className="w-4 h-4 text-white/75" />
+                        )}
+                        <span>Sound</span>
+                      </span>
+                      <span className="text-xs font-semibold text-white/60">
+                        {isMuted ? 'Muted' : 'Active'}
+                      </span>
+                    </button>
+                  </div>
+
+                  {/* Playback Speed Counter */}
+                  <div className="border-t border-white/10 pt-2.5 space-y-2">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="inline-flex items-center gap-2 text-xs font-semibold text-white/75">
+                        <Gauge className="w-3.5 h-3.5" />
+                        <span>Playback Speed</span>
+                      </span>
+                      <span className="text-xs font-semibold tabular-nums text-white/90">
+                        {playbackRate}x
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-4 gap-1">
+                      {SPEED_OPTIONS.map((rate) => {
+                        const active = playbackRate === rate;
+                        return (
+                          <button
+                            key={rate}
+                            type="button"
+                            onClick={withHaptic(() => setPlaybackRate(rate))}
+                            className={`min-h-[38px] rounded-lg text-xs font-semibold tabular-nums transition-colors ${
+                              active
+                                ? 'bg-white text-slate-950'
+                                : 'bg-white/[0.06] text-white/80 hover:bg-white/15'
+                            }`}
+                          >
+                            {rate}x
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Sleep Timer */}
+                  <div className="border-t border-white/10 pt-2.5 space-y-2">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="inline-flex items-center gap-2 text-xs font-semibold text-white/75">
+                        <Moon className="w-3.5 h-3.5" />
+                        <span>Sleep Timer</span>
+                      </span>
+                      <span
+                        className="text-xs font-semibold tabular-nums"
+                        style={{
+                          color: sleepTimerMode !== 'off' ? palette.primary : 'rgba(255,255,255,0.5)',
+                        }}
+                      >
+                        {sleepStatusLabel}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {SLEEP_OPTIONS.map((opt) => {
+                        const active = sleepTimerMode === opt.mode;
+                        return (
+                          <button
+                            key={opt.mode}
+                            type="button"
+                            onClick={withHaptic(() => setSleepTimerMode(opt.mode))}
+                            className={`min-h-[38px] rounded-lg text-xs font-semibold transition-colors ${
+                              active
+                                ? 'bg-white text-slate-950'
+                                : 'bg-white/[0.06] text-white/80 hover:bg-white/15'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </>
             )}
-
-            <button
-              type="button"
-              onClick={withHaptic(() => setShowInfoPanel((v) => !v))}
-              aria-label={showInfoPanel ? 'Hide lyrics and info' : 'Show lyrics and info'}
-              title="Lyrics & info"
-              className="w-10 h-10 rounded-full border border-white/15 bg-black/20 hover:bg-black/35 backdrop-blur-md inline-flex items-center justify-center transition-colors"
-              style={{
-                borderColor: showInfoPanel ? palette.borderTint : undefined,
-                color: showInfoPanel ? palette.primary : 'rgba(255, 255, 255, 0.88)',
-              }}
-            >
-              <FileText className="w-4 h-4" />
-            </button>
           </div>
         </header>
 
         {/* Responsive Core Stage + Controls Grid */}
         <div
-          className={`flex-1 min-h-0 flex flex-col justify-evenly lg:grid lg:items-center lg:gap-10 ${
+          className={`flex-1 min-h-0 flex flex-col justify-between lg:grid lg:items-center lg:gap-10 ${
             showInfoPanel
               ? 'lg:grid-cols-[minmax(0,1fr)_360px]'
-              : 'lg:grid-cols-1 lg:max-w-lg lg:mx-auto lg:w-full'
+              : 'lg:grid-cols-1 lg:max-w-md lg:mx-auto lg:w-full'
           }`}
         >
-          <div className="flex flex-col items-center justify-evenly gap-3 sm:gap-5 w-full min-h-0">
-            {/* Hardware Disc Stage (NO video inside Disc/CD — pure rotating artwork) */}
-            <div className="relative w-full flex items-center justify-center py-1">
+          <div className="flex-1 flex flex-col items-center justify-end gap-2 sm:gap-4 w-full min-h-0">
+            {/* Artwork / Hardware Stage */}
+            <div className="relative w-full flex-1 flex items-center justify-center py-2 min-h-0">
+              {stageMode === 'cover' && (
+                <div
+                  onClick={withHaptic(playPause, 'medium')}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      playPause();
+                    }
+                  }}
+                  aria-label={isPlaying ? 'Pause track' : 'Play track'}
+                  className="relative w-full max-w-[min(88vw,46dvh,400px)] sm:max-w-[min(78vw,46dvh,420px)] aspect-square rounded-xl sm:rounded-2xl overflow-hidden shadow-[0_24px_64px_rgba(0,0,0,0.48)] cursor-pointer select-none bg-black/25"
+                >
+                  <img
+                    src={discCoverUrl}
+                    alt={currentVideo.title}
+                    referrerPolicy="no-referrer"
+                    onLoad={(e) => {
+                      const img = e.currentTarget;
+                      if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                        const ratio = img.naturalWidth / img.naturalHeight;
+                        setIsLetterboxedCover(ratio > 1.24 && ratio < 1.44);
+                      }
+                    }}
+                    onError={() => setCoverImgFailed(true)}
+                    className={`w-full h-full object-cover transition-transform duration-300 ${
+                      isLetterboxedCover ? 'scale-[1.36]' : 'scale-100'
+                    }`}
+                  />
+                </div>
+              )}
+
               {stageMode === 'vinyl' && (
                 <div className="relative flex items-center justify-center">
                   {/* Ambient Cover Glow Halo */}
@@ -480,7 +790,7 @@ export function NowPlayingPage() {
                       }
                     }}
                     aria-label={isPlaying ? 'Pause turntable' : 'Play turntable'}
-                    className="relative w-[min(64vw,34dvh,252px)] h-[min(64vw,34dvh,252px)] sm:w-[min(48vw,39dvh,306px)] sm:h-[min(48vw,39dvh,306px)] shrink-0 cursor-pointer select-none"
+                    className="relative w-[min(66vw,36dvh,268px)] h-[min(66vw,36dvh,268px)] sm:w-[min(48vw,39dvh,306px)] sm:h-[min(48vw,39dvh,306px)] shrink-0 cursor-pointer select-none"
                   >
                     {/* Strobe Power LED Dot (top-left of platter) */}
                     <div
@@ -548,9 +858,7 @@ export function NowPlayingPage() {
                       />
 
                       {/* Pure Rotating Cover-Art Label in Center (NO video / NO YouTube UI) */}
-                      <div
-                        className="absolute inset-[23.5%] rounded-full overflow-hidden border-[3px] border-neutral-900/90 shadow-[0_0_18px_rgba(0,0,0,0.75)]"
-                      >
+                      <div className="absolute inset-[23.5%] rounded-full overflow-hidden border-[3px] border-neutral-900/90 shadow-[0_0_18px_rgba(0,0,0,0.75)]">
                         <img
                           src={discCoverUrl}
                           alt={currentVideo.title}
@@ -627,7 +935,7 @@ export function NowPlayingPage() {
                       }
                     }}
                     aria-label={isPlaying ? 'Pause CD deck' : 'Play CD deck'}
-                    className="relative w-[min(64vw,33dvh,244px)] h-[min(64vw,33dvh,244px)] sm:w-[min(48vw,38dvh,292px)] sm:h-[min(48vw,38dvh,292px)] rounded-[28px] p-[9.5%] backdrop-blur-xl border border-white/20 shadow-[0_24px_54px_rgba(0,0,0,0.52),inset_0_1px_1px_rgba(255,255,255,0.28)] cursor-pointer select-none flex items-center justify-center transition-colors duration-700"
+                    className="relative w-[min(66vw,35dvh,258px)] h-[min(66vw,35dvh,258px)] sm:w-[min(48vw,38dvh,292px)] sm:h-[min(48vw,38dvh,292px)] rounded-[28px] p-[9.5%] backdrop-blur-xl border border-white/20 shadow-[0_24px_54px_rgba(0,0,0,0.52),inset_0_1px_1px_rgba(255,255,255,0.28)] cursor-pointer select-none flex items-center justify-center transition-colors duration-700"
                     style={{ backgroundColor: palette.deckTint }}
                   >
                     {/* Left & Right Subtle Speaker Dot Grilles */}
@@ -699,7 +1007,7 @@ export function NowPlayingPage() {
 
               {stageMode === 'video' && (
                 <div
-                  className="mx-auto w-full max-w-[min(100%,calc(33dvh*16/9))] sm:max-w-[min(100%,calc(40dvh*16/9))] aspect-video rounded-2xl relative overflow-hidden border transition-colors duration-700"
+                  className="mx-auto w-full max-w-[min(100%,calc(36dvh*16/9))] sm:max-w-[min(100%,calc(42dvh*16/9))] aspect-video rounded-2xl relative overflow-hidden border transition-colors duration-700"
                   style={{
                     borderColor: palette.borderTint,
                     boxShadow: `0 18px 44px rgba(0, 0, 0, 0.52)`,
@@ -723,49 +1031,50 @@ export function NowPlayingPage() {
               )}
 
               {isLoadingState && (
-                <div className="pointer-events-none absolute -bottom-1 left-1/2 -translate-x-1/2 z-[28] rounded-full bg-black/75 border border-white/15 px-2.5 py-0.5 text-[10px] font-medium text-white/90">
+                <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 z-[28] rounded-md bg-black/75 border border-white/15 px-2.5 py-0.5 text-[10px] font-medium text-white/90">
                   {playerStatus === 'buffering' ? 'Buffering…' : 'Loading…'}
                 </div>
               )}
             </div>
 
-            {/* Bold Editorial Title + Artist + Favorite/Mute (Image 1 & 3 aesthetic) */}
-            <div className="w-full space-y-2.5 sm:space-y-3.5">
+            {/* Bottom-Anchored Track Info + Scrubber + Transport + Unified Mode/Queue */}
+            <div className="w-full shrink-0 space-y-3 sm:space-y-3.5 pt-1">
               <div className="flex items-center justify-between gap-3 min-w-0">
                 <div className="min-w-0 flex-1">
-                  <h1 className="text-xl sm:text-3xl font-extrabold tracking-tight truncate leading-tight text-white">
+                  <h1 className="text-[22px] sm:text-3xl font-bold tracking-tight truncate leading-snug text-white">
                     {currentVideo.title}
                   </h1>
-                  <p className="text-xs sm:text-sm text-white/75 font-medium truncate mt-0.5">
+                  <p className="text-sm sm:text-base text-white/75 font-medium truncate mt-0.5">
                     {playerStatus === 'error'
                       ? `Unavailable${playerErrorCode ? ` (${playerErrorCode})` : ''} · Skipping…`
                       : currentVideo.channelTitle}
                   </p>
                 </div>
 
-                <div className="flex items-center gap-0.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={withHaptic(toggleMute)}
-                    aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
-                    className="w-10 h-10 rounded-full hover:bg-white/10 inline-flex items-center justify-center text-white/75 hover:text-white transition-colors"
-                  >
-                    {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={withHaptic(handleToggleFavorite)}
-                    aria-label={favorite ? 'Remove from favorites' : 'Add to favorites'}
-                    className="w-10 h-10 rounded-full hover:bg-white/10 inline-flex items-center justify-center transition-colors"
-                  >
+                <button
+                  type="button"
+                  onClick={withHaptic(handleToggleFavorite)}
+                  aria-label={favorite ? 'Remove from Liked Songs' : 'Add to Liked Songs'}
+                  className="min-w-[44px] min-h-[44px] -mr-1.5 rounded-full hover:bg-white/10 inline-flex items-center justify-center transition-colors shrink-0"
+                >
+                  {isCoverMode ? (
+                    favorite ? (
+                      <span className="w-7 h-7 rounded-full bg-[#1ed760] text-slate-950 inline-flex items-center justify-center shadow-md">
+                        <Check className="w-4 h-4 stroke-[3]" />
+                      </span>
+                    ) : (
+                      <span className="w-7 h-7 rounded-full border-2 border-white/75 text-white/85 inline-flex items-center justify-center">
+                        <Plus className="w-4 h-4 stroke-[2.5]" />
+                      </span>
+                    )
+                  ) : (
                     <Heart
-                      className={`w-5 h-5 ${
+                      className={`w-6 h-6 ${
                         favorite ? 'fill-rose-400 text-rose-400' : 'text-white/80'
                       }`}
                     />
-                  </button>
-                </div>
+                  )}
+                </button>
               </div>
 
               {/* Clean Minimal Tactile Scrubber */}
@@ -776,15 +1085,19 @@ export function NowPlayingPage() {
                   onPointerUp={handleSeekEnd}
                   onPointerCancel={handleSeekEnd}
                   onPointerLeave={handleSeekEnd}
-                  className="py-2 cursor-pointer group touch-none"
+                  className="py-2.5 cursor-pointer group touch-none"
                 >
                   <div className="relative h-[4px] bg-white/25 rounded-full">
                     <div
                       className="absolute h-full rounded-full transition-[width] duration-75"
                       style={{
                         width: `${progress}%`,
-                        background: `linear-gradient(90deg, #ffffff 0%, ${palette.primary} 100%)`,
-                        boxShadow: `0 0 12px rgba(${palette.primaryRgb}, 0.65)`,
+                        background: isCoverMode
+                          ? '#ffffff'
+                          : `linear-gradient(90deg, #ffffff 0%, ${palette.primary} 100%)`,
+                        boxShadow: isCoverMode
+                          ? 'none'
+                          : `0 0 12px rgba(${palette.primaryRgb}, 0.65)`,
                       }}
                     />
                     <div
@@ -792,175 +1105,118 @@ export function NowPlayingPage() {
                       style={{
                         left: `${progress}%`,
                         marginLeft: '-7px',
-                        boxShadow: `0 0 12px rgba(${palette.primaryRgb}, 0.8), 0 2px 6px rgba(0,0,0,0.45)`,
+                        boxShadow: isCoverMode
+                          ? '0 2px 6px rgba(0,0,0,0.45)'
+                          : `0 0 12px rgba(${palette.primaryRgb}, 0.8), 0 2px 6px rgba(0,0,0,0.45)`,
                       }}
                     />
                   </div>
                 </div>
-                <div className="flex justify-between text-[11px] font-medium text-white/65 tabular-nums leading-none mt-0.5">
+                <div className="flex justify-between text-xs font-medium text-white/70 tabular-nums leading-none mt-0.5">
                   <span>{formatTime(activeTime)}</span>
-                  <span>{formatTime(duration)}</span>
+                  <span>
+                    {isCoverMode && duration > 0
+                      ? `-${formatTime(remainingTime)}`
+                      : formatTime(duration)}
+                  </span>
                 </div>
               </div>
 
-              {/* Crisp Tactile Circular Hardware Transport Row */}
-              <div className="flex items-center justify-between gap-2 pt-0.5">
+              {/* Clean Centered Transport Row */}
+              <div className="flex items-center justify-center gap-7 sm:gap-9 pt-0.5">
                 <button
                   type="button"
-                  onClick={withHaptic(toggleShuffle)}
-                  aria-label="Toggle shuffle"
-                  className="w-11 h-11 inline-flex items-center justify-center rounded-full bg-white/[0.08] hover:bg-white/[0.16] transition-colors"
-                  style={{ color: shuffle ? palette.primary : 'rgba(255, 255, 255, 0.72)' }}
+                  onClick={withHaptic(previous)}
+                  aria-label="Previous track"
+                  className={`min-w-[48px] min-h-[48px] inline-flex items-center justify-center rounded-full active:scale-95 text-white transition-all ${
+                    isCoverMode
+                      ? 'hover:bg-white/10'
+                      : 'bg-white/[0.10] hover:bg-white/[0.18] shadow-md'
+                  }`}
                 >
-                  <Shuffle className="w-4 h-4" />
-                </button>
-
-                <div className="flex items-center justify-center gap-4 sm:gap-6">
-                  <button
-                    type="button"
-                    onClick={withHaptic(previous)}
-                    aria-label="Previous track"
-                    className="w-12 h-12 inline-flex items-center justify-center rounded-full bg-white/[0.10] hover:bg-white/[0.18] active:scale-95 text-white transition-all shadow-md"
-                  >
-                    <SkipBack className="w-5 h-5 fill-white" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={withHaptic(playPause, 'medium')}
-                    aria-label={isPlaying ? 'Pause' : 'Play'}
-                    className="w-14 h-14 sm:w-16 sm:h-16 active:scale-95 rounded-full flex items-center justify-center transition-all duration-500 hover:scale-105 text-slate-950"
-                    style={{
-                      background: `linear-gradient(145deg, #ffffff 15%, ${palette.primary} 100%)`,
-                      boxShadow: `0 10px 30px rgba(0,0,0,0.36), 0 0 28px rgba(${palette.primaryRgb}, 0.58)`,
-                    }}
-                  >
-                    {isPlaying ? (
-                      <Pause className="w-6 h-6 sm:w-7 sm:h-7 fill-slate-950" />
-                    ) : (
-                      <Play className="w-6 h-6 sm:w-7 sm:h-7 fill-slate-950 ml-0.5" />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={withHaptic(next)}
-                    aria-label="Next track"
-                    className="w-12 h-12 inline-flex items-center justify-center rounded-full bg-white/[0.10] hover:bg-white/[0.18] active:scale-95 text-white transition-all shadow-md"
-                  >
-                    <SkipForward className="w-5 h-5 fill-white" />
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={withHaptic(toggleRepeat)}
-                  aria-label="Toggle repeat"
-                  className="w-11 h-11 inline-flex items-center justify-center rounded-full bg-white/[0.08] hover:bg-white/[0.16] transition-colors relative"
-                  style={{ color: repeat !== 'off' ? palette.primary : 'rgba(255, 255, 255, 0.72)' }}
-                >
-                  <Repeat className="w-4 h-4" />
-                  {repeat === 'one' && (
-                    <span
-                      className="absolute top-2 right-2 w-1.5 h-1.5 rounded-full"
-                      style={{ backgroundColor: palette.primary }}
-                    />
-                  )}
-                </button>
-              </div>
-
-              {/* Whisper-Quiet Minimal Utility Strip */}
-              <div className="relative flex items-center justify-between gap-1 pt-1.5 text-xs">
-                {activePopover === 'speed' && (
-                  <div
-                    className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-30 flex items-center gap-1 p-1.5 rounded-2xl bg-black/85 border backdrop-blur-xl shadow-2xl"
-                    style={{ borderColor: palette.borderTint }}
-                  >
-                    {SPEED_OPTIONS.map((rate) => (
-                      <button
-                        key={rate}
-                        type="button"
-                        onClick={() => {
-                          setPlaybackRate(rate);
-                          setActivePopover(null);
-                        }}
-                        className={`px-3 py-1.5 min-h-[36px] rounded-xl text-xs font-semibold tabular-nums transition-colors ${
-                          playbackRate === rate
-                            ? 'bg-white text-slate-950'
-                            : 'text-white/80 hover:bg-white/10'
-                        }`}
-                      >
-                        {rate}x
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {activePopover === 'sleep' && (
-                  <div
-                    className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-30 flex flex-wrap items-center justify-center gap-1 p-1.5 rounded-2xl bg-black/85 border backdrop-blur-xl shadow-2xl max-w-[90vw]"
-                    style={{ borderColor: palette.borderTint }}
-                  >
-                    {SLEEP_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.mode}
-                        type="button"
-                        onClick={() => {
-                          setSleepTimerMode(opt.mode);
-                          setActivePopover(null);
-                        }}
-                        className={`px-2.5 py-1.5 min-h-[36px] rounded-xl text-xs font-semibold transition-colors ${
-                          sleepTimerMode === opt.mode
-                            ? 'bg-white text-slate-950'
-                            : 'text-white/80 hover:bg-white/10'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  onClick={withHaptic(toggleRadioAutoplay)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-2 min-h-[40px] rounded-xl hover:bg-white/10 transition-colors font-medium"
-                  style={{ color: radioAutoplay ? palette.primary : 'rgba(255, 255, 255, 0.72)' }}
-                >
-                  <Radio className="w-3.5 h-3.5 shrink-0" />
-                  <span>Radio</span>
+                  <SkipBack className="w-7 h-7 fill-white" />
                 </button>
 
                 <button
                   type="button"
-                  onClick={withHaptic(() => setActivePopover((p) => (p === 'speed' ? null : 'speed')))}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-2 min-h-[40px] rounded-xl hover:bg-white/10 transition-colors font-medium tabular-nums"
-                  style={{ color: playbackRate !== 1 ? palette.primary : 'rgba(255, 255, 255, 0.72)' }}
-                >
-                  <Gauge className="w-3.5 h-3.5 shrink-0" />
-                  <span>{playbackRate}x</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={withHaptic(() => setActivePopover((p) => (p === 'sleep' ? null : 'sleep')))}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-2 min-h-[40px] rounded-xl hover:bg-white/10 transition-colors font-medium tabular-nums"
+                  onClick={withHaptic(playPause, 'medium')}
+                  aria-label={isPlaying ? 'Pause' : 'Play'}
+                  className="w-16 h-16 sm:w-[68px] sm:h-[68px] active:scale-95 rounded-full flex items-center justify-center transition-transform duration-200 hover:scale-105 text-slate-950"
                   style={{
-                    color: sleepTimerMode !== 'off' ? palette.primary : 'rgba(255, 255, 255, 0.72)',
+                    background: isCoverMode
+                      ? '#ffffff'
+                      : `linear-gradient(145deg, #ffffff 15%, ${palette.primary} 100%)`,
+                    boxShadow: isCoverMode
+                      ? '0 10px 28px rgba(0, 0, 0, 0.35)'
+                      : `0 10px 30px rgba(0,0,0,0.36), 0 0 28px rgba(${palette.primaryRgb}, 0.58)`,
                   }}
                 >
-                  <Moon className="w-3.5 h-3.5 shrink-0" />
-                  <span>{sleepStatusLabel}</span>
+                  {isPlaying ? (
+                    <Pause className="w-7 h-7 fill-slate-950" />
+                  ) : (
+                    <Play className="w-7 h-7 fill-slate-950 ml-0.5" />
+                  )}
                 </button>
+
+                <button
+                  type="button"
+                  onClick={withHaptic(next)}
+                  aria-label="Next track"
+                  className={`min-w-[48px] min-h-[48px] inline-flex items-center justify-center rounded-full active:scale-95 text-white transition-all ${
+                    isCoverMode
+                      ? 'hover:bg-white/10'
+                      : 'bg-white/[0.10] hover:bg-white/[0.18] shadow-md'
+                  }`}
+                >
+                  <SkipForward className="w-7 h-7 fill-white" />
+                </button>
+              </div>
+
+              {/* Grounded Bottom Bar: Unified Shuffle/Repeat Toggle (Left) · Status · Queue (Right) */}
+              <div className="flex items-center justify-between gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={withHaptic(cyclePlayMode)}
+                  aria-label={`Playback mode: ${playModeLabel}. Tap to switch.`}
+                  title={`Mode: ${playModeLabel}`}
+                  className="min-h-[44px] px-2.5 -ml-2.5 rounded-full hover:bg-white/10 active:bg-white/15 inline-flex items-center gap-2 transition-colors shrink-0"
+                  style={{
+                    color: playModeActive
+                      ? isCoverMode
+                        ? '#1ed760'
+                        : palette.primary
+                      : 'rgba(255, 255, 255, 0.7)',
+                  }}
+                >
+                  {shuffle ? (
+                    <Shuffle className="w-[18px] h-[18px]" />
+                  ) : repeat === 'one' ? (
+                    <Repeat1 className="w-[18px] h-[18px]" />
+                  ) : (
+                    <Repeat className="w-[18px] h-[18px]" />
+                  )}
+                  <span className="text-xs font-semibold tracking-wide">{playModeLabel}</span>
+                </button>
+
+                <div className="min-w-0 text-xs text-white/65 truncate text-center">
+                  {shareFeedback ? (
+                    <span className="text-white/90 font-medium">{shareFeedback}</span>
+                  ) : sleepTimerMode !== 'off' ? (
+                    <span className="inline-flex items-center gap-1.5 tabular-nums">
+                      <Moon className="w-3.5 h-3.5" />
+                      <span>{sleepStatusLabel}</span>
+                    </span>
+                  ) : null}
+                </div>
 
                 <button
                   type="button"
                   onClick={withHaptic(openQueue)}
                   aria-label={`Open queue (${queue.length})`}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-2 min-h-[40px] rounded-xl hover:bg-white/10 text-white/75 hover:text-white transition-colors font-medium tabular-nums"
+                  title="Queue"
+                  className="min-w-[44px] min-h-[44px] -mr-2 rounded-full hover:bg-white/10 active:bg-white/15 inline-flex items-center justify-center text-white/85 hover:text-white transition-colors shrink-0"
                 >
-                  <ListMusic className="w-3.5 h-3.5 shrink-0" />
-                  <span>{queue.length > 0 ? queue.length : 'Queue'}</span>
+                  <ListMusic className="w-5 h-5" />
                 </button>
               </div>
             </div>
@@ -969,14 +1225,14 @@ export function NowPlayingPage() {
           {/* Optional Lyrics & Track Info Overlay Sheet / Desktop Side Panel */}
           {showInfoPanel && (
             <aside
-              className="fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] top-16 z-[35] lg:static lg:inset-auto lg:z-auto rounded-3xl border backdrop-blur-2xl overflow-hidden flex flex-col max-h-[72dvh] lg:h-[min(68dvh,560px)] shadow-2xl"
+              className="fixed inset-x-3 bottom-[calc(1rem+env(safe-area-inset-bottom))] top-16 z-40 lg:static lg:inset-auto lg:z-auto rounded-3xl border backdrop-blur-2xl overflow-hidden flex flex-col max-h-[78dvh] lg:h-[min(68dvh,560px)] shadow-2xl"
               style={{
                 borderColor: 'rgba(255, 255, 255, 0.16)',
-                backgroundColor: 'rgba(8, 12, 24, 0.86)',
+                backgroundColor: 'rgba(8, 12, 24, 0.88)',
               }}
             >
               <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/10 shrink-0">
-                <span className="text-sm font-semibold text-white">Lyrics & Track Info</span>
+                <span className="text-sm font-semibold text-white">Lyrics &amp; Track Info</span>
                 <button
                   type="button"
                   onClick={withHaptic(() => setShowInfoPanel(false))}

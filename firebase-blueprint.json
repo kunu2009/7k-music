@@ -60,6 +60,14 @@
           "type": "array",
           "description": "List of already viewed Wrapped period identifiers (max 36)."
         },
+        "topTracks": {
+          "type": "array",
+          "description": "All-time Top 10+ most-played tracks ranked by play count and listening time (max 40)."
+        },
+        "preferences": {
+          "type": "object",
+          "description": "Synced player style, navigation layout, stream quality, Data Saver, and Radio Autoplay settings."
+        },
         "clientUpdatedMs": {
           "type": "number",
           "description": "Client monotonic epoch milliseconds for conflict-free local-first merge."
@@ -89,6 +97,8 @@
         "playlists",
         "wrappedPeriods",
         "viewedWrappedPeriods",
+        "topTracks",
+        "preferences",
         "clientUpdatedMs",
         "createdAt",
         "updatedAt"

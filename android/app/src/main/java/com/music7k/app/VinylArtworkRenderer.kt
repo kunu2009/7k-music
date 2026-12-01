@@ -57,6 +57,56 @@ object VinylArtworkRenderer {
         return Color.HSVToColor(hsv)
     }
 
+    fun renderLockscreenCoverArt(source: Bitmap, targetSize: Int = 720): Bitmap {
+        val w = source.width.coerceAtLeast(1)
+        val h = source.height.coerceAtLeast(1)
+
+        // Strip uniform dark letterbox bars (common on 4:3 YouTube hqdefault thumbnails) up to 15% per edge
+        val maxTrim = (h * 0.15f).toInt()
+        var topTrim = 0
+        var bottomTrim = h
+
+        fun isDarkBarRow(y: Int): Boolean {
+            val step = (w / 12).coerceAtLeast(1)
+            var samples = 0
+            var lumaSum = 0L
+            var maxChannel = 0
+            var x = step / 2
+            while (x < w) {
+                val p = source.getPixel(x, y)
+                val r = Color.red(p)
+                val g = Color.green(p)
+                val b = Color.blue(p)
+                lumaSum += (r * 299 + g * 587 + b * 114) / 1000
+                maxChannel = maxOf(maxChannel, r, g, b)
+                samples += 1
+                x += step
+            }
+            if (samples == 0) return false
+            return (lumaSum / samples) < 16 && maxChannel < 28
+        }
+
+        while (topTrim < maxTrim && isDarkBarRow(topTrim)) {
+            topTrim += 1
+        }
+        while (bottomTrim > h - maxTrim && bottomTrim - 1 > topTrim && isDarkBarRow(bottomTrim - 1)) {
+            bottomTrim -= 1
+        }
+
+        val activeH = (bottomTrim - topTrim).coerceAtLeast(1)
+        val cropDim = min(w, activeH)
+        val srcLeft = ((w - cropDim) / 2).coerceIn(0, (w - cropDim).coerceAtLeast(0))
+        val srcTop = (topTrim + (activeH - cropDim) / 2).coerceIn(0, (h - cropDim).coerceAtLeast(0))
+
+        val output = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val srcRect = android.graphics.Rect(srcLeft, srcTop, srcLeft + cropDim, srcTop + cropDim)
+        val dstRect = RectF(0f, 0f, targetSize.toFloat(), targetSize.toFloat())
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(source, srcRect, dstRect, paint)
+        return output
+    }
+
     fun renderLockscreenVinyl(source: Bitmap, accentColor: Int): Bitmap {
         val size = 512
         val cx = size / 2f

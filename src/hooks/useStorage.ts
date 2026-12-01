@@ -138,6 +138,7 @@ export function usePlaylists() {
       void (async () => {
         try {
           await storage.reorderPlaylists(pendingOrder);
+          emitSyncDirty();
         } catch (error) {
           console.error('Error persisting playlist order:', error);
           notifyPlaylistPersistError('save playlist order');
@@ -167,6 +168,7 @@ export function usePlaylists() {
       void (async () => {
         try {
           await storage.reorderPlaylistVideos(playlistId, pendingOrder);
+          emitSyncDirty();
         } catch (error) {
           console.error('Error persisting playlist video order:', error);
           notifyPlaylistPersistError('save song order');
@@ -248,6 +250,7 @@ export function usePlaylists() {
         )
       );
       await storage.renamePlaylist(id, name);
+      emitSyncDirty();
     } catch (error) {
       console.error('Error renaming playlist:', error);
       notifyPlaylistPersistError('rename playlist');
@@ -259,6 +262,7 @@ export function usePlaylists() {
     try {
       const playlist = await storage.duplicatePlaylist(id);
       setPlaylists((prev) => sortPlaylists([...prev, playlist]));
+      emitSyncDirty();
       return playlist;
     } catch (error) {
       console.error('Error duplicating playlist:', error);
@@ -320,6 +324,7 @@ export function usePlaylists() {
         )
       );
       await storage.removeFromPlaylist(playlistId, videoId);
+      emitSyncDirty();
     } catch (error) {
       console.error('Error removing from playlist:', error);
       notifyPlaylistPersistError('remove song from playlist');
@@ -345,6 +350,7 @@ export function usePlaylists() {
         )
       );
       await storage.removeManyFromPlaylist(playlistId, videoIds);
+      emitSyncDirty();
     } catch (error) {
       console.error('Error removing multiple videos from playlist:', error);
       notifyPlaylistPersistError('remove selected songs');
@@ -369,6 +375,7 @@ export function usePlaylists() {
         )
       );
       await storage.replacePlaylistVideos(playlistId, videos);
+      emitSyncDirty();
     } catch (error) {
       console.error('Error replacing playlist videos:', error);
       notifyPlaylistPersistError('restore playlist songs');

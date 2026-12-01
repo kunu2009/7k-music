@@ -1,5 +1,6 @@
 import {
   PeriodListeningBucket,
+  TopTrackEntry,
   WrappedArtistStat,
   WrappedReport,
   WrappedTrackStat,
@@ -7,8 +8,11 @@ import {
 } from '@/types';
 import { extractPrimaryArtistName } from '@/utils/personalization';
 
+export const TOP_TEN_PLAYLIST_ID = 'top-ten';
 const STATS_STORAGE_KEY = '7k-listening-stats-v1';
 const VIEWED_WRAPPED_KEY = '7k-viewed-wrapped-v1';
+const TOP_TRACKS_STORAGE_KEY = '7k-track-plays-v1';
+const MAX_TRACKED_TOP_ENTRIES = 40;
 
 const MONTH_NAMES = [
   'January',
@@ -125,6 +129,164 @@ function capRecordTop<T extends { seconds: number }>(
   return Object.fromEntries(entries);
 }
 
+function compactTopVideo(video: YouTubeVideo): YouTubeVideo {
+  const thumbMed = video.thumbnails?.medium || `https://i.ytimg.com/vi/${video.id}/mqdefault.jpg`;
+  const thumbHigh = video.thumbnails?.high || `https://i.ytimg.com/vi/${video.id}/hqdefault.jpg`;
+  return {
+    id: video.id,
+    title: (video.title || 'Untitled Track').slice(0, 140),
+    channelTitle: (video.channelTitle || '7K Music').slice(0, 100),
+    thumbnails: {
+      default: video.thumbnails?.default || thumbMed,
+      medium: thumbMed,
+      high: thumbHigh,
+    },
+    publishedAt: video.publishedAt || '',
+    duration: video.duration || 'PT0S',
+  };
+}
+
+function sortTopTrackEntries(entries: TopTrackEntry[]): TopTrackEntry[] {
+  return [...entries].sort(
+    (a, b) => b.plays - a.plays || b.seconds - a.seconds || b.lastPlayedAt - a.lastPlayedAt
+  );
+}
+
+function saveTopTrackEntries(entries: TopTrackEntry[], notifySync = false): TopTrackEntry[] {
+  const sorted = sortTopTrackEntries(entries).slice(0, MAX_TRACKED_TOP_ENTRIES);
+  try {
+    localStorage.setItem(TOP_TRACKS_STORAGE_KEY, JSON.stringify(sorted));
+  } catch {
+    // ignore quota errors
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('7k-top-ten-updated'));
+    if (notifySync) {
+      window.dispatchEvent(new CustomEvent('7k-sync-dirty'));
+    }
+  }
+  return sorted;
+}
+
+export function getTopTrackEntries(): TopTrackEntry[] {
+  try {
+    const raw = localStorage.getItem(TOP_TRACKS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as TopTrackEntry[];
+      if (Array.isArray(parsed)) {
+        return sortTopTrackEntries(
+          parsed.filter((item) => item?.video?.id && typeof item.plays === 'number')
+        );
+      }
+    }
+
+    // Seed once from existing Wrapped period buckets if user already has history
+    const buckets = getListeningBuckets();
+    const seededMap = new Map<string, TopTrackEntry>();
+    for (const bucket of Object.values(buckets)) {
+      if (bucket.kind !== 'year') continue;
+      for (const stat of Object.values(bucket.tracks || {})) {
+        if (!stat?.id) continue;
+        const existing = seededMap.get(stat.id);
+        const plays = Math.max(stat.plays || 0, existing?.plays || 0);
+        const seconds = Math.max(stat.seconds || 0, existing?.seconds || 0);
+        seededMap.set(stat.id, {
+          video: compactTopVideo({
+            id: stat.id,
+            title: stat.title || 'Unknown Track',
+            channelTitle: stat.artist || 'Unknown Artist',
+            thumbnails: {
+              default: stat.artwork || `https://i.ytimg.com/vi/${stat.id}/default.jpg`,
+              medium: stat.artwork || `https://i.ytimg.com/vi/${stat.id}/mqdefault.jpg`,
+              high: `https://i.ytimg.com/vi/${stat.id}/hqdefault.jpg`,
+            },
+            publishedAt: '',
+            duration: 'PT0S',
+          }),
+          plays: Math.max(1, plays),
+          seconds,
+          lastPlayedAt: bucket.updatedAt || Date.now(),
+        });
+      }
+    }
+
+    const seeded = sortTopTrackEntries(Array.from(seededMap.values()));
+    if (seeded.length > 0) {
+      saveTopTrackEntries(seeded, false);
+    }
+    return seeded;
+  } catch {
+    return [];
+  }
+}
+
+export function getTopTenTracks(): TopTrackEntry[] {
+  return getTopTrackEntries().slice(0, 10);
+}
+
+export function mergeTopTrackEntries(local: TopTrackEntry[], remote: TopTrackEntry[]): TopTrackEntry[] {
+  const byId = new Map<string, TopTrackEntry>();
+
+  for (const item of local || []) {
+    if (!item?.video?.id) continue;
+    byId.set(item.video.id, {
+      video: compactTopVideo(item.video),
+      plays: Math.max(0, Math.round(item.plays || 0)),
+      seconds: Math.max(0, Math.round(item.seconds || 0)),
+      lastPlayedAt: item.lastPlayedAt || Date.now(),
+    });
+  }
+
+  for (const item of remote || []) {
+    if (!item?.video?.id) continue;
+    const prev = byId.get(item.video.id);
+    if (!prev) {
+      byId.set(item.video.id, {
+        video: compactTopVideo(item.video),
+        plays: Math.max(0, Math.round(item.plays || 0)),
+        seconds: Math.max(0, Math.round(item.seconds || 0)),
+        lastPlayedAt: item.lastPlayedAt || Date.now(),
+      });
+    } else {
+      byId.set(item.video.id, {
+        video: (item.video.title?.length || 0) >= (prev.video.title?.length || 0)
+          ? compactTopVideo(item.video)
+          : prev.video,
+        plays: Math.max(prev.plays, Math.round(item.plays || 0)),
+        seconds: Math.max(prev.seconds, Math.round(item.seconds || 0)),
+        lastPlayedAt: Math.max(prev.lastPlayedAt, item.lastPlayedAt || 0),
+      });
+    }
+  }
+
+  return saveTopTrackEntries(Array.from(byId.values()), false);
+}
+
+function updateTopTrackLedger(video: YouTubeVideo, cleanSeconds: number, isTrackStart: boolean) {
+  const entries = getTopTrackEntries();
+  const idx = entries.findIndex((item) => item.video.id === video.id);
+  const compact = compactTopVideo(video);
+
+  if (idx >= 0) {
+    const prev = entries[idx];
+    entries[idx] = {
+      video: compact,
+      plays: prev.plays + (isTrackStart ? 1 : prev.plays === 0 ? 1 : 0),
+      seconds: prev.seconds + cleanSeconds,
+      lastPlayedAt: isTrackStart ? Date.now() : prev.lastPlayedAt,
+    };
+  } else {
+    entries.push({
+      video: compact,
+      plays: isTrackStart ? 1 : 1,
+      seconds: cleanSeconds,
+      lastPlayedAt: Date.now(),
+    });
+  }
+
+  saveTopTrackEntries(entries, isTrackStart);
+}
+
 export function recordListeningProgress(
   video: YouTubeVideo,
   deltaSeconds: number,
@@ -132,6 +294,8 @@ export function recordListeningProgress(
 ): void {
   const cleanSeconds = Math.max(0, Math.min(180, Math.round(deltaSeconds)));
   if (cleanSeconds === 0 && !options?.isTrackStart) return;
+
+  updateTopTrackLedger(video, cleanSeconds, !!options?.isTrackStart);
 
   const now = new Date();
   const monthKey = getMonthKey(now);

@@ -1,6 +1,6 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { NavLink, Link } from 'react-router-dom';
+import { NavLink, Link, useLocation } from 'react-router-dom';
 import { Home, Search, Library, Compass, Settings } from 'lucide-react';
 import { useLayout } from '@/context/LayoutContext';
 import { PWAInstallButton } from '@/components/PWAInstallButton';
@@ -15,6 +15,8 @@ const NAV_ITEMS = [
 
 export const Navigation: React.FC = () => {
   const { navMode } = useLayout();
+  const location = useLocation();
+  const isNowPlayingPage = location.pathname === '/now-playing';
 
   const portalTarget = typeof document !== 'undefined' ? document.body : null;
 
@@ -22,7 +24,7 @@ export const Navigation: React.FC = () => {
     const sidebarNode = (
       <aside
         aria-label="Primary navigation"
-        className="fixed top-0 left-0 bottom-0 z-40 w-16 md:w-56 glass-chrome border-r border-blue-200/15 flex flex-col justify-between py-4 px-2 md:px-3 safe-pad-top safe-pad-bottom chrome-fixed-bar"
+        className={`${isNowPlayingPage ? 'hidden md:flex' : 'flex'} fixed top-0 left-0 bottom-0 z-40 w-16 md:w-56 glass-chrome border-r border-blue-200/15 flex-col justify-between py-4 px-2 md:px-3 safe-pad-top safe-pad-bottom chrome-fixed-bar`}
       >
         <div className="space-y-6">
           <Link
@@ -126,7 +128,7 @@ export const Navigation: React.FC = () => {
       </header>
   );
 
-  const mobileBottomNav = (
+  const mobileBottomNav = isNowPlayingPage ? null : (
     <nav
       aria-label="Mobile navigation"
       className="md:hidden fixed bottom-0 left-0 right-0 z-40 glass-chrome border-t border-blue-200/15 safe-pad-bottom chrome-fixed-bar"
@@ -160,7 +162,7 @@ export const Navigation: React.FC = () => {
     return (
       <>
         {createPortal(desktopHeader, portalTarget)}
-        {createPortal(mobileBottomNav, portalTarget)}
+        {mobileBottomNav ? createPortal(mobileBottomNav, portalTarget) : null}
       </>
     );
   }

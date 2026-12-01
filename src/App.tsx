@@ -478,7 +478,9 @@ function PlayerWrapper() {
 
   const shellOffsetClass =
     navMode === 'sidebar'
-      ? 'min-w-0 w-full overflow-x-clip pl-16 md:pl-56'
+      ? isNowPlayingPage
+        ? 'min-w-0 w-full overflow-x-clip md:pl-56'
+        : 'min-w-0 w-full overflow-x-clip pl-16 md:pl-56'
       : 'min-w-0 w-full overflow-x-clip md:pt-16';
 
   return (

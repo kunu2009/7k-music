@@ -55,6 +55,8 @@ service cloud.firestore {
         'playlists',
         'wrappedPeriods',
         'viewedWrappedPeriods',
+        'topTracks',
+        'preferences',
         'clientUpdatedMs',
         'createdAt',
         'updatedAt'
@@ -73,6 +75,8 @@ service cloud.firestore {
         'playlists',
         'wrappedPeriods',
         'viewedWrappedPeriods',
+        'topTracks',
+        'preferences',
         'clientUpdatedMs',
         'createdAt',
         'updatedAt'
@@ -91,6 +95,8 @@ service cloud.firestore {
       && isBoundedObjectList(data.playlists, 30)
       && data.wrappedPeriods is map && data.wrappedPeriods.keys().size() <= 36
       && isBoundedStringList(data.viewedWrappedPeriods, 36)
+      && isBoundedObjectList(data.topTracks, 40)
+      && data.preferences is map && data.preferences.keys().size() <= 10
       && data.clientUpdatedMs is int && data.clientUpdatedMs >= 0
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
@@ -131,6 +137,8 @@ service cloud.firestore {
             'playlists',
             'wrappedPeriods',
             'viewedWrappedPeriods',
+            'topTracks',
+            'preferences',
             'clientUpdatedMs',
             'updatedAt'
           ])

@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowUpDown, Clock, Heart, Library, Play, Plus, Trash2 } from 'lucide-react';
+import { ArrowUpDown, Clock, Flame, Heart, Play, Plus, Trash2 } from 'lucide-react';
 import { useFavorites, usePlaylists, useRecentlyPlayed } from '@/hooks/useStorage';
-import { YouTubeVideo } from '@/types';
+import { TopTrackEntry, YouTubeVideo } from '@/types';
 import { usePlayer } from '@/context/PlayerContext';
 import { VideoCard } from '@/components/VideoCard';
 import { EmptyState } from '@/components/common';
@@ -11,6 +11,7 @@ import { ImportExportModal } from '@/components/ImportExportModal';
 import { OptimizedArtwork } from '@/components/OptimizedArtwork';
 import { SectionBackdrop } from '@/components/SectionBackdrop';
 import { ArtworkKey } from '@/utils/artwork';
+import { getTopTenTracks, TOP_TEN_PLAYLIST_ID } from '@/utils/wrappedStats';
 
 type LibraryTab = 'playlists' | 'favorites' | 'recent';
 const PLAYLIST_FALLBACK_ARTS: ArtworkKey[] = ['ipodWheel', 'vinylSpin', 'snoopyListen', 'cobaltHalftone'];
@@ -27,9 +28,22 @@ export function MyMusicPage() {
   const [showImportExport, setShowImportExport] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [selectedVideoForPlaylist, setSelectedVideoForPlaylist] = useState<YouTubeVideo | null>(null);
+  const [topTenEntries, setTopTenEntries] = useState<TopTrackEntry[]>(() => getTopTenTracks());
+
+  useEffect(() => {
+    const refreshTopTen = () => setTopTenEntries(getTopTenTracks());
+    window.addEventListener('7k-top-ten-updated', refreshTopTen);
+    window.addEventListener('7k-library-synced', refreshTopTen);
+    return () => {
+      window.removeEventListener('7k-top-ten-updated', refreshTopTen);
+      window.removeEventListener('7k-library-synced', refreshTopTen);
+    };
+  }, []);
+
+  const topTenVideos = topTenEntries.map((entry) => entry.video);
 
   const tabs: Array<{ id: LibraryTab; label: string; count: number }> = [
-    { id: 'playlists', label: 'Playlists', count: playlists.length },
+    { id: 'playlists', label: 'Playlists', count: playlists.length + 1 },
     { id: 'favorites', label: 'Favorites', count: favorites.length },
     { id: 'recent', label: 'Recent', count: recentlyPlayed.length },
   ];
@@ -152,79 +166,114 @@ export function MyMusicPage() {
               scrimClassName="bg-gradient-to-br from-[#050b1b]/92 via-[#07112a]/80 to-[#050b1c]/90"
             />
             <div className="relative z-[1]">
-              {playlists.length === 0 ? (
-                <EmptyState
-                  icon={<Library className="w-11 h-11" />}
-                  title="No playlists yet"
-                  description="Create a playlist to group your favorite tracks."
-                  action={{
-                    label: 'Create Playlist',
-                    onClick: () => setShowCreateModal(true),
-                  }}
-                />
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
-                  {playlists.map((playlist, idx) => (
-                    <div
-                      key={playlist.id}
-                      onClick={() => navigate(`/playlists/${playlist.id}`)}
-                      className="glass-surface rounded-2xl p-3.5 sm:p-4 cursor-pointer interactive-lift flex items-center gap-3 sm:gap-4 group min-w-0"
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
+                {/* Auto-Ranked Smart Top 10 Playlist */}
+                <div
+                  onClick={() => navigate(`/playlists/${TOP_TEN_PLAYLIST_ID}`)}
+                  className="glass-surface rounded-2xl p-3.5 sm:p-4 cursor-pointer interactive-lift flex items-center gap-3 sm:gap-4 group min-w-0 border border-emerald-300/25"
+                >
+                  <div className="relative w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden bg-emerald-500/15 flex items-center justify-center shrink-0">
+                    {topTenEntries[0]?.video.thumbnails.medium ? (
+                      <img
+                        src={topTenEntries[0].video.thumbnails.medium}
+                        alt="Top 10"
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <OptimizedArtwork art="vinylSpin" className="w-full h-full" />
+                    )}
+                    <span className="absolute bottom-1 right-1 w-5 h-5 rounded-md bg-slate-950/85 text-emerald-300 inline-flex items-center justify-center">
+                      <Flame className="w-3 h-3" />
+                    </span>
+                  </div>
+
+                  <div className="flex-1 min-w-0">
+                    <h3 className="text-white font-semibold text-base truncate">Top 10</h3>
+                    <p className="text-emerald-200/80 text-xs tabular-nums mt-0.5 truncate">
+                      {topTenEntries.length > 0
+                        ? `Auto-ranked · ${topTenEntries.length} ${topTenEntries.length === 1 ? 'track' : 'tracks'} · #1 (${topTenEntries[0].plays} ${topTenEntries[0].plays === 1 ? 'play' : 'plays'})`
+                        : 'Auto-ranked · Play songs to build chart'}
+                    </p>
+                  </div>
+
+                  {topTenVideos.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handlePlayPlaylist(topTenVideos);
+                      }}
+                      aria-label="Play Top 10"
+                      className="min-h-[40px] min-w-[40px] rounded-xl bg-emerald-300 hover:bg-white text-slate-950 inline-flex items-center justify-center transition-colors shrink-0"
                     >
-                      <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden bg-blue-500/15 flex items-center justify-center shrink-0">
-                        {playlist.videos[0]?.thumbnails.medium ? (
-                          <img
-                            src={playlist.videos[0].thumbnails.medium}
-                            alt={playlist.name}
-                            loading="lazy"
-                            decoding="async"
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <OptimizedArtwork
-                            art={PLAYLIST_FALLBACK_ARTS[idx % PLAYLIST_FALLBACK_ARTS.length]}
-                            className="w-full h-full"
-                          />
-                        )}
-                      </div>
+                      <Play className="w-4 h-4 fill-slate-950 ml-0.5" />
+                    </button>
+                  )}
+                </div>
 
-                      <div className="flex-1 min-w-0">
-                        <h3 className="text-white font-semibold text-base truncate">{playlist.name}</h3>
-                        <p className="text-blue-100/65 text-xs tabular-nums mt-0.5">
-                          {playlist.videos.length} {playlist.videos.length === 1 ? 'track' : 'tracks'}
-                        </p>
-                      </div>
+                {playlists.map((playlist, idx) => (
+                  <div
+                    key={playlist.id}
+                    onClick={() => navigate(`/playlists/${playlist.id}`)}
+                    className="glass-surface rounded-2xl p-3.5 sm:p-4 cursor-pointer interactive-lift flex items-center gap-3 sm:gap-4 group min-w-0"
+                  >
+                    <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden bg-blue-500/15 flex items-center justify-center shrink-0">
+                      {playlist.videos[0]?.thumbnails.medium ? (
+                        <img
+                          src={playlist.videos[0].thumbnails.medium}
+                          alt={playlist.name}
+                          loading="lazy"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <OptimizedArtwork
+                          art={PLAYLIST_FALLBACK_ARTS[idx % PLAYLIST_FALLBACK_ARTS.length]}
+                          className="w-full h-full"
+                        />
+                      )}
+                    </div>
 
-                      <div className="flex items-center gap-1 shrink-0">
-                        {playlist.videos.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handlePlayPlaylist(playlist.videos);
-                            }}
-                            aria-label={`Play ${playlist.name}`}
-                            className="min-h-[40px] min-w-[40px] rounded-xl bg-blue-100 hover:bg-white text-slate-950 inline-flex items-center justify-center transition-colors"
-                          >
-                            <Play className="w-4 h-4 fill-slate-950 ml-0.5" />
-                          </button>
-                        )}
+                    <div className="flex-1 min-w-0">
+                      <h3 className="text-white font-semibold text-base truncate">{playlist.name}</h3>
+                      <p className="text-blue-100/65 text-xs tabular-nums mt-0.5">
+                        {playlist.videos.length} {playlist.videos.length === 1 ? 'track' : 'tracks'}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      {playlist.videos.length > 0 && (
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            void deletePlaylist(playlist.id);
+                            handlePlayPlaylist(playlist.videos);
                           }}
-                          aria-label={`Delete ${playlist.name}`}
-                          className="min-h-[40px] min-w-[40px] rounded-xl hover:bg-rose-500/20 text-blue-100/65 hover:text-rose-300 inline-flex items-center justify-center transition-colors"
+                          aria-label={`Play ${playlist.name}`}
+                          className="min-h-[40px] min-w-[40px] rounded-xl bg-blue-100 hover:bg-white text-slate-950 inline-flex items-center justify-center transition-colors"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <Play className="w-4 h-4 fill-slate-950 ml-0.5" />
                         </button>
-                      </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void deletePlaylist(playlist.id);
+                        }}
+                        aria-label={`Delete ${playlist.name}`}
+                        className="min-h-[40px] min-w-[40px] rounded-xl hover:bg-rose-500/20 text-blue-100/65 hover:text-rose-300 inline-flex items-center justify-center transition-colors"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     </div>
-                  ))}
-                </div>
-              )}
+                  </div>
+                ))}
+              </div>
             </div>
           </section>
         )}

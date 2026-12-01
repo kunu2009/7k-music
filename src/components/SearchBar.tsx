@@ -29,6 +29,10 @@ export const SearchBar: React.FC<SearchBarProps> = ({
   return (
     <form
       onSubmit={handleSubmit}
+      onClick={(e) => {
+        if ((e.target as HTMLElement)?.closest('button')) return;
+        inputRef.current?.focus();
+      }}
       className={`relative flex items-center glass-surface rounded-2xl overflow-hidden transition-colors duration-200 ${
         isFocused ? 'border-blue-200/60 shadow-[0_0_0_3px_rgba(118,153,255,0.16)]' : ''
       }`}
@@ -39,7 +43,12 @@ export const SearchBar: React.FC<SearchBarProps> = ({
 
       <input
         ref={inputRef}
-        type="text"
+        type="search"
+        inputMode="search"
+        enterKeyHint="search"
+        autoComplete="off"
+        autoCorrect="off"
+        spellCheck={false}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onFocus={() => setIsFocused(true)}
