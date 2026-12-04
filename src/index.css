@@ -3,20 +3,30 @@
 @tailwind utilities;
 
 :root {
-  font-family: 'Manrope', system-ui, -apple-system, sans-serif;
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   line-height: 1.5;
   font-weight: 400;
-  --bg-0: #050914;
-  --bg-1: #0b142c;
-  --bg-2: #122046;
-  --surface-1: rgba(14, 24, 52, 0.64);
-  --surface-2: rgba(24, 38, 78, 0.44);
-  --surface-border: rgba(168, 192, 255, 0.14);
-  --surface-border-strong: rgba(186, 208, 255, 0.28);
-  --text-primary: #f3f7ff;
-  --text-secondary: #9fb2dc;
-  --accent: #7ba8ff;
-  --accent-soft: rgba(123, 168, 255, 0.16);
+
+  --bg-0: #060913;
+  --bg-1: #0b1120;
+  --bg-2: #121b33;
+
+  --theme-primary: rgb(136, 184, 255);
+  --theme-secondary: rgb(92, 208, 248);
+  --theme-primary-rgb: 136, 184, 255;
+  --theme-secondary-rgb: 92, 208, 248;
+  --theme-on-primary: #060b14;
+  --theme-canvas-top: #101e3d;
+  --theme-canvas-mid: #0a1226;
+  --theme-canvas-bottom: #060913;
+  --theme-deck-tint: rgba(32, 68, 148, 0.45);
+  --theme-surface: rgba(136, 184, 255, 0.14);
+  --theme-border: rgba(136, 184, 255, 0.26);
+  --theme-glow: rgba(136, 184, 255, 0.4);
+  --theme-accent-hex: #88b8ff;
+
+  --text-primary: #f6f8fc;
+  --text-secondary: rgba(255, 255, 255, 0.64);
 
   color-scheme: dark;
   color: var(--text-primary);
@@ -32,6 +42,7 @@
   margin: 0;
   padding: 0;
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
 }
 
 html {
@@ -45,12 +56,6 @@ body {
   min-width: 320px;
   min-height: 100dvh;
   background-color: var(--bg-0);
-  background-image:
-    radial-gradient(1040px 680px at 10% 0%, rgba(92, 132, 255, 0.16), transparent 62%),
-    radial-gradient(920px 600px at 94% 12%, rgba(56, 189, 248, 0.10), transparent 58%),
-    radial-gradient(780px 520px at 50% 100%, rgba(79, 109, 224, 0.12), transparent 62%),
-    linear-gradient(170deg, var(--bg-0) 0%, var(--bg-1) 52%, #070d1f 100%);
-  background-repeat: no-repeat;
   color: var(--text-primary);
   overflow-x: clip;
   overscroll-behavior-y: contain;
@@ -64,7 +69,7 @@ h1,
 h2,
 h3,
 h4 {
-  font-family: 'Sora', 'Manrope', sans-serif;
+  font-family: 'Outfit', 'Plus Jakarta Sans', sans-serif;
   letter-spacing: -0.02em;
   text-wrap: balance;
 }
@@ -87,8 +92,8 @@ h4 {
 
 /* Subtle custom scrollbar */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -96,12 +101,12 @@ h4 {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(130, 158, 232, 0.3);
+  background: rgba(255, 255, 255, 0.16);
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(145, 174, 248, 0.55);
+  background: rgba(var(--theme-primary-rgb), 0.45);
 }
 
 .line-clamp-1 {
@@ -129,8 +134,8 @@ h4 {
 
 .app-page {
   min-height: 100dvh;
-  padding-top: 1.25rem;
-  padding-bottom: calc(9.5rem + env(safe-area-inset-bottom));
+  padding-top: 1rem;
+  padding-bottom: calc(9.75rem + env(safe-area-inset-bottom));
 }
 
 .chrome-fixed-bar {
@@ -142,22 +147,58 @@ h4 {
 }
 
 .glass-surface {
-  background: linear-gradient(145deg, rgba(14, 25, 54, 0.82), rgba(8, 16, 36, 0.74));
-  border: 1px solid var(--surface-border);
-  box-shadow: 0 8px 24px rgba(3, 7, 18, 0.34);
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.06) 0%,
+    rgba(var(--theme-primary-rgb), 0.05) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  transition: border-color 450ms ease, background-color 450ms ease;
 }
 
 .glass-chrome {
-  background: rgba(8, 15, 36, 0.84);
-  border-color: var(--surface-border);
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  background: linear-gradient(
+    180deg,
+    rgba(8, 11, 20, 0.78) 0%,
+    rgba(6, 9, 17, 0.88) 100%
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  border-color: rgba(var(--theme-primary-rgb), 0.18);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  transition: border-color 700ms ease, background-color 700ms ease;
+}
+
+.theme-primary-btn {
+  background: var(--theme-primary);
+  color: var(--theme-on-primary);
+  box-shadow: 0 8px 24px rgba(var(--theme-primary-rgb), 0.32);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    filter 140ms ease,
+    background-color 600ms ease,
+    color 600ms ease,
+    box-shadow 600ms ease;
+}
+
+.theme-primary-btn:hover {
+  filter: brightness(1.08);
+}
+
+.theme-primary-btn:active {
+  transform: scale(0.96);
+}
+
+.theme-chip-active {
+  background: rgba(var(--theme-primary-rgb), 0.22);
+  border-color: rgba(var(--theme-primary-rgb), 0.55);
+  color: #ffffff;
 }
 
 .pill-action {
   border-radius: 9999px;
-  border: 1px solid rgba(168, 192, 255, 0.2);
-  background: rgba(27, 44, 88, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.07);
   color: var(--text-primary);
   transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
     background-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
@@ -165,8 +206,8 @@ h4 {
 }
 
 .pill-action:hover {
-  background: rgba(45, 71, 132, 0.72);
-  border-color: var(--surface-border-strong);
+  background: rgba(var(--theme-primary-rgb), 0.18);
+  border-color: rgba(var(--theme-primary-rgb), 0.45);
 }
 
 .pill-action:active {
@@ -197,12 +238,37 @@ h4 {
 @media (hover: hover) {
   .interactive-lift:hover {
     transform: translateY(-2px);
-    border-color: var(--surface-border-strong);
+    border-color: rgba(var(--theme-primary-rgb), 0.38);
   }
 }
 
 .interactive-lift:active {
-  transform: scale(0.985);
+  transform: scale(0.98);
+}
+
+@keyframes eq-bounce {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.eq-bar-1 {
+  animation: eq-bounce 700ms ease-in-out infinite;
+  transform-origin: bottom;
+}
+
+.eq-bar-2 {
+  animation: eq-bounce 520ms ease-in-out 160ms infinite;
+  transform-origin: bottom;
+}
+
+.eq-bar-3 {
+  animation: eq-bounce 640ms ease-in-out 300ms infinite;
+  transform-origin: bottom;
 }
 
 @keyframes vinyl-spin {
@@ -246,6 +312,9 @@ h4 {
   .pill-action,
   .disc-spin,
   .disc-spin-slow,
+  .eq-bar-1,
+  .eq-bar-2,
+  .eq-bar-3,
   .yt-disc-mode iframe,
   * {
     animation-duration: 0.01ms !important;

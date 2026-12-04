@@ -3,11 +3,25 @@ import { useNavigate } from 'react-router-dom';
 import { usePlaylists } from '@/hooks/useStorage';
 import { usePlayer } from '@/context/PlayerContext';
 import { LoadingSpinner } from '@/components/common';
-import { ArrowDown, ArrowUp, ArrowUpDown, Copy, Flame, GripVertical, Library, Pencil, Play, Plus, Trash2 } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Copy,
+  Flame,
+  Pencil,
+  Play,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import { Playlist, TopTrackEntry } from '@/types';
-import { SectionBackdrop } from '@/components/SectionBackdrop';
 import { ImportExportModal } from '@/components/ImportExportModal';
+import { OptimizedArtwork } from '@/components/OptimizedArtwork';
+import { ArtworkKey } from '@/utils/artwork';
 import { getTopTenTracks, TOP_TEN_PLAYLIST_ID } from '@/utils/wrappedStats';
+import { triggerHaptic } from '@/utils/feedback';
+
+const FALLBACK_ARTS: ArtworkKey[] = ['ipodWheel', 'vinylSpin', 'snoopyListen', 'cobaltHalftone'];
 
 export const PlaylistsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -22,6 +36,8 @@ export const PlaylistsPage: React.FC = () => {
   } = usePlaylists();
   const { playVideo } = usePlayer();
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [renamingPlaylist, setRenamingPlaylist] = useState<Playlist | null>(null);
+  const [renameValue, setRenameValue] = useState('');
   const [importExportTab, setImportExportTab] = useState<'import' | 'export' | null>(null);
   const [playlistName, setPlaylistName] = useState('');
   const [orderedPlaylists, setOrderedPlaylists] = useState<Playlist[]>([]);
@@ -51,22 +67,14 @@ export const PlaylistsPage: React.FC = () => {
     }
   };
 
-  const handleDeletePlaylist = async (id: string) => {
-    if (confirm('Are you sure you want to delete this playlist?')) {
-      await deletePlaylist(id);
+  const handleConfirmRename = async () => {
+    if (!renamingPlaylist) return;
+    const nextName = renameValue.trim();
+    if (nextName && nextName !== renamingPlaylist.name) {
+      await renamePlaylist(renamingPlaylist.id, nextName);
     }
-  };
-
-  const handleRenamePlaylist = async (playlist: Playlist) => {
-    const nextName = prompt('Rename playlist', playlist.name)?.trim();
-    if (!nextName || nextName === playlist.name) {
-      return;
-    }
-    await renamePlaylist(playlist.id, nextName);
-  };
-
-  const handleDuplicatePlaylist = async (playlistId: string) => {
-    await duplicatePlaylist(playlistId);
+    setRenamingPlaylist(null);
+    setRenameValue('');
   };
 
   const movePlaylist = (items: Playlist[], fromIndex: number, toIndex: number): Playlist[] => {
@@ -92,9 +100,7 @@ export const PlaylistsPage: React.FC = () => {
     await persistReorder(reordered);
   };
 
-  const handleDragStart = (playlistId: string) => {
-    setDraggingId(playlistId);
-  };
+  const handleDragStart = (playlistId: string) => setDraggingId(playlistId);
 
   const handleDragOver = (event: React.DragEvent<HTMLDivElement>, playlistId: string) => {
     event.preventDefault();
@@ -130,98 +136,83 @@ export const PlaylistsPage: React.FC = () => {
   };
 
   return (
-    <div className="app-page px-3.5 sm:px-6 pt-4 md:pt-7">
+    <div className="app-page px-4 sm:px-6 pt-4 md:pt-7">
       <div className="max-w-7xl mx-auto min-w-0 space-y-6">
-        {/* Header */}
-        <section className="relative overflow-hidden rounded-3xl border border-blue-200/16 bg-[#071026]/55 p-5 sm:p-6 shadow-[0_12px_32px_rgba(2,6,18,0.38)]">
-          <SectionBackdrop
-            art="ipodWheel"
-            priority
-            imageOpacityClass="opacity-[0.30]"
-            scrimClassName="bg-gradient-to-r from-[#050b1b]/95 via-[#07122c]/80 to-[#07122d]/72"
-          />
-          <div className="relative z-[1] flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2.5 mb-1">
-                <Library className="w-6 h-6 text-blue-200 shrink-0" />
-                <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Your Playlists</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight">
+              Playlists
+            </h1>
+            <p className="text-white/55 text-xs sm:text-sm mt-0.5 tabular-nums">
+              {orderedPlaylists.length + 1} collections
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setImportExportTab('import')}
+              className="px-3.5 h-10 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-white/85 hover:text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            >
+              <ArrowUpDown className="w-3.5 h-3.5" style={{ color: 'var(--theme-primary)' }} />
+              <span>Import / Export</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowCreateModal(true)}
+              className="theme-primary-btn px-4 h-10 rounded-full text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              <span>New</span>
+            </button>
+          </div>
+        </div>
+
+        {loading ? (
+          <LoadingSpinner size="lg" text="Loading playlists…" />
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
+            {/* Smart Auto-Ranked Top 10 Card */}
+            <div
+              onClick={() => navigate(`/playlists/${TOP_TEN_PLAYLIST_ID}`)}
+              className="rounded-2xl p-4 bg-white/[0.05] hover:bg-white/[0.10] transition-all cursor-pointer group min-w-0"
+              style={{ boxShadow: 'inset 0 0 0 1px rgba(var(--theme-primary-rgb), 0.28)' }}
+            >
+              <div className="flex items-start justify-between gap-2 mb-3">
+                <div className="flex items-center gap-2">
+                  <Flame className="w-5 h-5" style={{ color: 'var(--theme-primary)' }} />
+                  <span
+                    className="text-xs font-semibold"
+                    style={{ color: 'var(--theme-primary)' }}
+                  >
+                    Auto-Ranked
+                  </span>
+                </div>
+                {topTenEntries.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const videos = topTenEntries.map((item) => item.video);
+                      if (videos.length > 0) playVideo(videos[0], videos);
+                    }}
+                    aria-label="Play Top 10"
+                    className="theme-primary-btn w-9 h-9 rounded-full inline-flex items-center justify-center"
+                  >
+                    <Play className="w-4 h-4 fill-current ml-0.5" />
+                  </button>
+                )}
               </div>
-              <p className="text-blue-100/75 text-xs sm:text-sm">
-                Create and organize your music collections
+              <h3 className="font-display text-white font-bold text-base truncate">Top 10</h3>
+              <p className="text-white/55 text-xs tabular-nums truncate mt-0.5">
+                {topTenEntries.length > 0
+                  ? `${topTenEntries.length} tracks · #1 ${topTenEntries[0].video.title}`
+                  : 'Play songs to rank your top 10'}
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setImportExportTab('import')}
-                className="px-3.5 py-2 min-h-[40px] rounded-xl glass-surface hover:bg-white/15 text-blue-100 hover:text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-              >
-                <ArrowUpDown className="w-4 h-4" />
-                <span>Import / Export</span>
-              </button>
-
-              <button
-                onClick={() => setShowCreateModal(true)}
-                className="px-3.5 py-2 min-h-[40px] rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-              >
-                <Plus className="w-4 h-4" />
-                Create Playlist
-              </button>
-            </div>
-          </div>
-        </section>
-
-        {/* Content */}
-        {loading ? (
-          <LoadingSpinner size="lg" text="Loading playlists..." />
-        ) : (
-          <section className="relative overflow-hidden rounded-3xl border border-blue-200/16 bg-[#071026]/55 p-4 sm:p-6">
-            <SectionBackdrop
-              art="midnightCollage"
-              objectPosition="center 22%"
-              imageOpacityClass="opacity-[0.22]"
-              scrimClassName="bg-gradient-to-br from-[#050b1b]/92 via-[#07112a]/80 to-[#050b1c]/90"
-            />
-            <div className="relative z-[1] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-              {/* Smart Auto-Ranked Top 10 Card */}
-              <div
-                onClick={() => navigate(`/playlists/${TOP_TEN_PLAYLIST_ID}`)}
-                className="glass-surface rounded-2xl p-4 sm:p-5 transition-colors cursor-pointer group interactive-lift min-w-0 border border-emerald-300/25"
-              >
-                <div className="flex items-start justify-between gap-2 mb-3">
-                  <div className="flex items-center gap-2 shrink-0">
-                    <Flame className="w-9 h-9 text-emerald-300" />
-                    <span className="text-[11px] uppercase tracking-wider font-semibold text-emerald-200/80">
-                      Auto-Ranked
-                    </span>
-                  </div>
-                  {topTenEntries.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        const videos = topTenEntries.map((item) => item.video);
-                        if (videos.length > 0) playVideo(videos[0], videos);
-                      }}
-                      aria-label="Play Top 10"
-                      className="min-h-[38px] min-w-[38px] rounded-xl bg-emerald-300 hover:bg-white text-slate-950 inline-flex items-center justify-center transition-colors"
-                    >
-                      <Play className="w-4 h-4 fill-slate-950 ml-0.5" />
-                    </button>
-                  )}
-                </div>
-                <h3 className="text-white font-semibold text-base sm:text-lg mb-1 truncate">
-                  Top 10
-                </h3>
-                <p className="text-emerald-100/75 text-xs sm:text-sm tabular-nums truncate">
-                  {topTenEntries.length > 0
-                    ? `${topTenEntries.length} tracks · #1: ${topTenEntries[0].video.title} (${topTenEntries[0].plays} plays)`
-                    : 'Play songs to rank your top 10'}
-                </p>
-              </div>
-
-            {orderedPlaylists.map((playlist) => (
+            {orderedPlaylists.map((playlist, idx) => (
               <div
                 key={playlist.id}
                 draggable
@@ -232,116 +223,172 @@ export const PlaylistsPage: React.FC = () => {
                 }}
                 onDragEnd={handleDragEnd}
                 onClick={() => navigate(`/playlists/${playlist.id}`)}
-                className={`glass-surface rounded-2xl p-4 sm:p-5 transition-colors cursor-grab active:cursor-grabbing group interactive-lift min-w-0 ${
-                  dragOverId === playlist.id ? 'ring-2 ring-blue-200/70' : ''
+                className={`rounded-2xl p-4 bg-white/[0.05] hover:bg-white/[0.10] transition-all cursor-grab active:cursor-grabbing group min-w-0 ${
+                  dragOverId === playlist.id ? 'ring-2 ring-white/50' : ''
                 } ${draggingId === playlist.id ? 'opacity-60' : ''}`}
               >
-                <div className="flex items-start justify-between gap-2 mb-3">
-                  <div className="flex items-center gap-2 shrink-0">
-                    <Library className="w-9 h-9 text-blue-200" />
-                    <div className="hidden sm:flex text-blue-100/60 group-hover:text-blue-100 transition-colors items-center gap-1 text-[11px] uppercase tracking-wide">
-                      <GripVertical className="w-4 h-4" />
-                      Drag
-                    </div>
+                <div className="flex items-center justify-between gap-3 mb-3">
+                  <div className="w-12 h-12 rounded-xl overflow-hidden bg-white/10 shrink-0">
+                    {playlist.videos[0]?.thumbnails.medium ? (
+                      <img
+                        src={playlist.videos[0].thumbnails.medium}
+                        alt={playlist.name}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <OptimizedArtwork
+                        art={FALLBACK_ARTS[idx % FALLBACK_ARTS.length]}
+                        className="w-full h-full"
+                      />
+                    )}
                   </div>
-                  <div className="flex flex-wrap items-center justify-end gap-0.5 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity">
+
+                  <div className="flex items-center gap-0.5 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity">
                     <button
+                      type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         void movePlaylistByStep(playlist.id, -1);
                       }}
                       disabled={orderedPlaylists[0]?.id === playlist.id}
-                      className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl transition-colors hover:bg-blue-500/25 disabled:opacity-35 disabled:cursor-not-allowed"
+                      className="w-9 h-9 inline-flex items-center justify-center rounded-full hover:bg-white/10 disabled:opacity-35"
                       aria-label="Move playlist up"
                     >
-                      <ArrowUp className="w-4 h-4 text-white" />
+                      <ArrowUp className="w-4 h-4 text-white/80" />
                     </button>
                     <button
+                      type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         void movePlaylistByStep(playlist.id, 1);
                       }}
                       disabled={orderedPlaylists[orderedPlaylists.length - 1]?.id === playlist.id}
-                      className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl transition-colors hover:bg-blue-500/25 disabled:opacity-35 disabled:cursor-not-allowed"
+                      className="w-9 h-9 inline-flex items-center justify-center rounded-full hover:bg-white/10 disabled:opacity-35"
                       aria-label="Move playlist down"
                     >
-                      <ArrowDown className="w-4 h-4 text-white" />
+                      <ArrowDown className="w-4 h-4 text-white/80" />
                     </button>
                     <button
+                      type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        void handleRenamePlaylist(playlist);
+                        setRenamingPlaylist(playlist);
+                        setRenameValue(playlist.name);
                       }}
-                      className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center hover:bg-blue-500/25 rounded-xl transition-colors"
+                      className="w-9 h-9 inline-flex items-center justify-center rounded-full hover:bg-white/10"
                       aria-label="Rename playlist"
                     >
-                      <Pencil className="w-4 h-4 text-white" />
+                      <Pencil className="w-4 h-4 text-white/80" />
                     </button>
                     <button
+                      type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        void handleDuplicatePlaylist(playlist.id);
+                        void duplicatePlaylist(playlist.id);
                       }}
-                      className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center hover:bg-blue-500/25 rounded-xl transition-colors"
+                      className="w-9 h-9 inline-flex items-center justify-center rounded-full hover:bg-white/10"
                       aria-label="Duplicate playlist"
                     >
-                      <Copy className="w-4 h-4 text-white" />
+                      <Copy className="w-4 h-4 text-white/80" />
                     </button>
                     <button
+                      type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        handleDeletePlaylist(playlist.id);
+                        triggerHaptic('light');
+                        void deletePlaylist(playlist.id);
                       }}
-                      className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center hover:bg-rose-500/25 rounded-xl transition-colors"
+                      className="w-9 h-9 inline-flex items-center justify-center rounded-full hover:bg-rose-500/20 text-white/75 hover:text-rose-300"
                       aria-label="Delete playlist"
                     >
-                      <Trash2 className="w-4 h-4 text-white" />
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
-                <h3 className="text-white font-semibold text-base sm:text-lg mb-1 truncate">
+                <h3 className="font-display text-white font-semibold text-base truncate">
                   {playlist.name}
                 </h3>
-                <p className="text-blue-100/70 text-xs sm:text-sm tabular-nums">
+                <p className="text-white/55 text-xs tabular-nums mt-0.5">
                   {playlist.videos.length} {playlist.videos.length === 1 ? 'track' : 'tracks'}
                 </p>
               </div>
             ))}
-            </div>
-          </section>
+          </div>
         )}
 
         {/* Create Playlist Modal */}
         {showCreateModal && (
-          <div className="fixed inset-0 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-            <div className="glass-surface rounded-2xl p-6 max-w-md w-full space-y-4">
-              <h3 className="text-white text-xl font-bold">Create Playlist</h3>
+          <div className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+            <div className="glass-surface rounded-2xl p-6 max-w-sm w-full space-y-4">
+              <h3 className="font-display text-white text-lg font-bold">New Playlist</h3>
               <input
                 type="text"
                 value={playlistName}
                 onChange={(e) => setPlaylistName(e.target.value)}
-                placeholder="Playlist name..."
-                className="w-full bg-white/10 border border-blue-200/20 text-white px-4 py-2.5 rounded-xl text-base sm:text-sm outline-none focus:border-blue-300"
+                placeholder="Playlist name…"
+                className="w-full bg-white/[0.08] border border-white/15 text-white px-4 py-2.5 rounded-xl text-base sm:text-sm outline-none focus:border-[rgba(var(--theme-primary-rgb),0.6)]"
                 autoFocus
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') void handleCreatePlaylist();
                 }}
               />
-              <div className="flex gap-3">
+              <div className="flex justify-end gap-2">
                 <button
-                  onClick={handleCreatePlaylist}
-                  className="flex-1 px-4 py-2.5 min-h-[40px] rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs font-semibold transition-colors"
-                >
-                  Create
-                </button>
-                <button
+                  type="button"
                   onClick={() => {
                     setShowCreateModal(false);
                     setPlaylistName('');
                   }}
-                  className="flex-1 px-4 py-2.5 min-h-[40px] border border-blue-100/35 text-blue-100/85 hover:bg-blue-500/20 text-xs font-medium rounded-xl transition-colors"
+                  className="px-4 py-2 min-h-[40px] rounded-full text-xs font-medium text-white/75 hover:bg-white/10"
                 >
                   Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCreatePlaylist()}
+                  className="theme-primary-btn px-5 py-2 min-h-[40px] rounded-full text-xs font-bold"
+                >
+                  Create
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Rename Playlist Modal */}
+        {renamingPlaylist && (
+          <div className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+            <div className="glass-surface rounded-2xl p-6 max-w-sm w-full space-y-4">
+              <h3 className="font-display text-white text-lg font-bold">Rename Playlist</h3>
+              <input
+                type="text"
+                value={renameValue}
+                onChange={(e) => setRenameValue(e.target.value)}
+                placeholder="Playlist name…"
+                className="w-full bg-white/[0.08] border border-white/15 text-white px-4 py-2.5 rounded-xl text-base sm:text-sm outline-none focus:border-[rgba(var(--theme-primary-rgb),0.6)]"
+                autoFocus
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void handleConfirmRename();
+                }}
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRenamingPlaylist(null);
+                    setRenameValue('');
+                  }}
+                  className="px-4 py-2 min-h-[40px] rounded-full text-xs font-medium text-white/75 hover:bg-white/10"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleConfirmRename()}
+                  className="theme-primary-btn px-5 py-2 min-h-[40px] rounded-full text-xs font-bold"
+                >
+                  Save
                 </button>
               </div>
             </div>

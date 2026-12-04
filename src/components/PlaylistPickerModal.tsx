@@ -51,62 +51,68 @@ export const PlaylistPickerModal: React.FC<PlaylistPickerModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50 p-4">
-      <div className="bg-gable-green rounded-lg p-6 max-w-lg w-full border border-calypso max-h-[80vh] overflow-hidden flex flex-col">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center z-[70] p-0 sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-[#0b101d] border border-white/15 p-5 max-h-[82vh] overflow-hidden flex flex-col shadow-2xl"
+      >
+        <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto mb-3" />
+
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-white text-xl font-bold">Add to Playlist</h3>
+          <h3 className="text-white text-lg font-semibold">Add to Playlist</h3>
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 hover:bg-chathams-blue rounded-full transition-colors"
+            className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center hover:bg-white/10 rounded-full transition-colors text-white/75"
             aria-label="Close"
           >
-            <X className="w-5 h-5 text-timberwolf" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="mb-4 p-3 rounded-lg bg-chathams-blue bg-opacity-50 border border-chathams-blue">
-          <div className="flex items-center gap-2 mb-2">
-            <Plus className="w-4 h-4 text-calypso" />
-            <p className="text-white text-sm font-medium">Create new playlist</p>
-          </div>
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={newPlaylistName}
-              onChange={(e) => setNewPlaylistName(e.target.value)}
-              placeholder="Playlist name..."
-              className="flex-1 bg-black/30 text-white px-3 py-2 rounded-lg outline-none focus:ring-2 focus:ring-calypso text-sm"
-              onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
-              disabled={isSubmitting}
-            />
-            <button
-              onClick={handleCreate}
-              disabled={!newPlaylistName.trim() || isSubmitting}
-              className="px-3 py-2 bg-calypso hover:bg-chathams-blue text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
-            >
-              Create
-            </button>
-          </div>
+        <div className="mb-4 flex gap-2">
+          <input
+            type="text"
+            value={newPlaylistName}
+            onChange={(e) => setNewPlaylistName(e.target.value)}
+            placeholder="New playlist name…"
+            className="flex-1 bg-white/[0.06] border border-white/12 text-white placeholder-white/45 px-3.5 py-2.5 rounded-xl outline-none focus:border-white/35 text-sm"
+            onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
+            disabled={isSubmitting}
+          />
+          <button
+            type="button"
+            onClick={handleCreate}
+            disabled={!newPlaylistName.trim() || isSubmitting}
+            className="px-4 py-2.5 min-h-[42px] rounded-xl theme-primary-btn text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Create</span>
+          </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+        <div className="flex-1 overflow-y-auto space-y-1.5 pr-1">
           {sortedPlaylists.length === 0 ? (
             <div className="text-center py-8">
-              <Library className="w-10 h-10 text-timberwolf opacity-50 mx-auto mb-2" />
-              <p className="text-timberwolf text-sm opacity-80">No playlists yet. Create one above.</p>
+              <Library className="w-9 h-9 text-white/30 mx-auto mb-2" />
+              <p className="text-white/60 text-sm">No playlists yet</p>
             </div>
           ) : (
             sortedPlaylists.map((playlist) => (
               <button
                 key={playlist.id}
+                type="button"
                 onClick={() => handleSelect(playlist.id)}
                 disabled={isSubmitting}
-                className="w-full text-left px-4 py-3 rounded-lg bg-chathams-blue bg-opacity-40 hover:bg-opacity-70 transition-colors disabled:opacity-50"
+                className="w-full text-left px-3.5 py-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.06] transition-colors disabled:opacity-50 flex items-center justify-between gap-3"
               >
-                <p className="text-white font-medium truncate">{playlist.name}</p>
-                <p className="text-timberwolf text-xs opacity-80">
-                  {playlist.videos.length} {playlist.videos.length === 1 ? 'song' : 'songs'}
-                </p>
+                <span className="text-white font-medium text-sm truncate">{playlist.name}</span>
+                <span className="text-white/50 text-xs tabular-nums shrink-0">
+                  {playlist.videos.length} {playlist.videos.length === 1 ? 'track' : 'tracks'}
+                </span>
               </button>
             ))
           )}

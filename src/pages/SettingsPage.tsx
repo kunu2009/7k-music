@@ -6,16 +6,13 @@ import {
   ChevronRight,
   Cloud,
   Download,
-  Flame,
   Gauge,
   LayoutPanelLeft,
-  Library,
   LogIn,
   LogOut,
   PanelBottom,
   RefreshCw,
   ShieldCheck,
-  SlidersHorizontal,
   Smartphone,
   Sparkles,
   Upload,
@@ -28,43 +25,27 @@ import { PWAInstallButton } from '@/components/PWAInstallButton';
 import { usePWAInstall } from '@/hooks/usePWAInstall';
 import { WrappedModal } from '@/components/WrappedModal';
 import { ImportExportModal } from '@/components/ImportExportModal';
-import { TasteProfile, TopTrackEntry, WrappedReport } from '@/types';
-import { getTasteProfile } from '@/utils/personalization';
-import {
-  getAllHistoricalWrappedReports,
-  getTopTenTracks,
-  TOP_TEN_PLAYLIST_ID,
-} from '@/utils/wrappedStats';
-import { SectionBackdrop } from '@/components/SectionBackdrop';
+import { WrappedReport } from '@/types';
+import { getAllHistoricalWrappedReports, TOP_TEN_PLAYLIST_ID } from '@/utils/wrappedStats';
+import { triggerHaptic } from '@/utils/feedback';
 
 type Quality = 'auto' | 'small' | 'medium' | 'large' | 'hd720';
 
-const QUALITY_OPTIONS: Array<{ value: Quality; label: string; note: string }> = [
-  { value: 'auto', label: 'Auto', note: 'Adaptive quality' },
-  { value: 'small', label: '144p', note: 'Lowest data' },
-  { value: 'medium', label: '360p', note: 'Balanced' },
-  { value: 'large', label: '480p', note: 'Standard' },
-  { value: 'hd720', label: '720p', note: 'High clarity' },
+const QUALITY_OPTIONS: Array<{ value: Quality; label: string }> = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'small', label: '144p' },
+  { value: 'medium', label: '360p' },
+  { value: 'large', label: '480p' },
+  { value: 'hd720', label: '720p' },
 ];
 
 const NAV_OPTIONS: Array<{
   mode: NavMode;
   title: string;
-  description: string;
   icon: typeof PanelBottom;
 }> = [
-  {
-    mode: 'bar',
-    title: 'Bottom & Top Bar',
-    description: 'Bottom tab bar on mobile, top bar on desktop.',
-    icon: PanelBottom,
-  },
-  {
-    mode: 'sidebar',
-    title: 'Left Vertical Sidebar',
-    description: 'Persistent vertical rail on the left edge.',
-    icon: LayoutPanelLeft,
-  },
+  { mode: 'bar', title: 'Dock & Bar', icon: PanelBottom },
+  { mode: 'sidebar', title: 'Sidebar', icon: LayoutPanelLeft },
 ];
 
 export const SettingsPage: React.FC = () => {
@@ -89,15 +70,6 @@ export const SettingsPage: React.FC = () => {
       return false;
     }
   });
-  const [stageModeLabel, setStageModeLabel] = useState<string>(() => {
-    try {
-      return localStorage.getItem('player.stageHardwareMode') || 'cover';
-    } catch {
-      return 'cover';
-    }
-  });
-  const [topTen, setTopTen] = useState<TopTrackEntry[]>(() => getTopTenTracks());
-  const [tasteProfile, setTasteProfile] = useState<TasteProfile>(() => getTasteProfile());
   const [savedToast, setSavedToast] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
   const [importExportTab, setImportExportTab] = useState<'import' | 'export' | null>(null);
@@ -111,26 +83,17 @@ export const SettingsPage: React.FC = () => {
       try {
         setQuality((localStorage.getItem('player.videoQuality') as Quality | null) || 'auto');
         setDataSaver(localStorage.getItem('player.dataSaver') === 'true');
-        setStageModeLabel(localStorage.getItem('player.stageHardwareMode') || 'cover');
       } catch {
         // ignore
       }
     };
     const refreshReports = () => setWrappedState(getAllHistoricalWrappedReports());
-    const refreshTopTen = () => setTopTen(getTopTenTracks());
-    const refreshTaste = () => setTasteProfile(getTasteProfile());
 
     window.addEventListener('7k-library-synced', refreshReports);
-    window.addEventListener('7k-library-synced', refreshTopTen);
-    window.addEventListener('7k-top-ten-updated', refreshTopTen);
-    window.addEventListener('7k-taste-updated', refreshTaste);
     window.addEventListener('7k-settings-updated', syncLocalSettings);
 
     return () => {
       window.removeEventListener('7k-library-synced', refreshReports);
-      window.removeEventListener('7k-library-synced', refreshTopTen);
-      window.removeEventListener('7k-top-ten-updated', refreshTopTen);
-      window.removeEventListener('7k-taste-updated', refreshTaste);
       window.removeEventListener('7k-settings-updated', syncLocalSettings);
     };
   }, []);
@@ -141,6 +104,7 @@ export const SettingsPage: React.FC = () => {
   };
 
   const handleQualityChange = (next: Quality) => {
+    triggerHaptic('light');
     setQuality(next);
     try {
       localStorage.setItem('player.videoQuality', next);
@@ -154,6 +118,7 @@ export const SettingsPage: React.FC = () => {
   };
 
   const handleDataSaverToggle = (checked: boolean) => {
+    triggerHaptic('light');
     setDataSaver(checked);
     try {
       localStorage.setItem('player.dataSaver', checked ? 'true' : 'false');
@@ -168,372 +133,279 @@ export const SettingsPage: React.FC = () => {
 
   const syncSubtitle = user
     ? syncStatus === 'syncing'
-      ? 'Syncing account, preferences & rankings…'
+      ? 'Syncing…'
       : syncStatus === 'error'
-        ? 'Cloud sync paused — local library is safe'
+        ? 'Cloud paused · local safe'
         : lastSyncedAt
-          ? `Synced at ${new Date(lastSyncedAt).toLocaleTimeString([], {
+          ? `Synced ${new Date(lastSyncedAt).toLocaleTimeString([], {
               hour: '2-digit',
               minute: '2-digit',
             })}`
-          : 'Synced cleanly'
-    : 'Sign in with Google to sync your profile, preferences, Top 10 rankings, playlists, and likes across web and Android.';
-
-  const totalPlaysTracked = topTen.reduce((acc, item) => acc + (item.plays || 0), 0);
-  const formattedStageName = stageModeLabel.charAt(0).toUpperCase() + stageModeLabel.slice(1);
-  const formattedQualityLabel =
-    QUALITY_OPTIONS.find((opt) => opt.value === quality)?.label || 'Auto';
+          : 'Synced'
+    : 'Sync library, playlists & settings';
 
   return (
-    <div className="app-page px-4 sm:px-6 pt-5 md:pt-7">
-      <div className="max-w-3xl mx-auto space-y-6">
+    <div className="app-page px-4 sm:px-6 pt-4 md:pt-7">
+      <div className="max-w-2xl mx-auto space-y-6">
         <div className="flex items-center justify-between gap-3">
-          <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Settings</h1>
-          {savedToast && <span className="text-xs font-medium text-emerald-300">Saved</span>}
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight">
+            Settings
+          </h1>
+          {savedToast && (
+            <span className="text-xs font-semibold" style={{ color: 'var(--theme-primary)' }}>
+              Saved
+            </span>
+          )}
         </div>
 
-        {/* Google Account & Unified Cloud Sync */}
-        <section className="relative overflow-hidden glass-surface rounded-3xl p-5 space-y-4">
-          <SectionBackdrop
-            art="denimStars"
-            imageOpacityClass="opacity-[0.22]"
-            scrimClassName="bg-gradient-to-r from-[#050b1b]/95 via-[#07122c]/82 to-[#07122d]/86"
-          />
-          <div className="relative z-[1] flex items-center justify-between gap-2">
+        {/* Account & Cloud Sync */}
+        <section className="rounded-2xl bg-white/[0.05] p-4 sm:p-5 space-y-4">
+          <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <Cloud className="w-4 h-4 text-blue-200" />
-              <h2 className="text-sm font-semibold text-white">Account &amp; Cloud Sync</h2>
+              <Cloud className="w-4 h-4" style={{ color: 'var(--theme-primary)' }} />
+              <h2 className="font-display text-sm font-bold text-white">Account & Sync</h2>
             </div>
-            <span
-              className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg ${
-                user
-                  ? 'bg-emerald-400/15 text-emerald-200 border border-emerald-300/25'
-                  : 'bg-white/8 text-blue-100/80'
-              }`}
-            >
-              {user ? 'Google Connected' : 'Local Only'}
+            <span className="text-xs text-white/55 tabular-nums">
+              {user ? `${playlists.length} playlists · ${favorites.length} liked` : 'Local'}
             </span>
           </div>
 
-          <div className="relative z-[1] space-y-3.5">
-            {user ? (
-              <>
-                <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-blue-200/15 bg-white/5 p-3.5 sm:p-4">
-                  <div className="flex items-center gap-3 min-w-0">
-                    {user.photoURL ? (
-                      <img
-                        src={user.photoURL}
-                        alt={user.displayName || 'Account'}
-                        referrerPolicy="no-referrer"
-                        className="w-12 h-12 rounded-full object-cover shrink-0 border border-white/20"
-                      />
-                    ) : (
-                      <div className="w-12 h-12 rounded-full bg-blue-400/20 flex items-center justify-center text-base font-bold text-white shrink-0">
-                        {(user.displayName || user.email || 'U')[0].toUpperCase()}
-                      </div>
-                    )}
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-white truncate">
-                        {user.displayName || 'Google Listener'}
-                      </p>
-                      {user.email && (
-                        <p className="text-xs text-blue-100/75 truncate">{user.email}</p>
-                      )}
-                      <p className="text-[11px] text-blue-100/60 truncate mt-0.5">{syncSubtitle}</p>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => void syncNow()}
-                      disabled={syncStatus === 'syncing'}
-                      className="min-h-[40px] px-3.5 rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 transition-colors disabled:opacity-60"
+          {user ? (
+            <div className="space-y-3.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  {user.photoURL ? (
+                    <img
+                      src={user.photoURL}
+                      alt={user.displayName || 'Account'}
+                      referrerPolicy="no-referrer"
+                      className="w-11 h-11 rounded-full object-cover shrink-0"
+                    />
+                  ) : (
+                    <div
+                      className="w-11 h-11 rounded-full flex items-center justify-center text-sm font-bold shrink-0"
+                      style={{
+                        backgroundColor: 'rgba(var(--theme-primary-rgb), 0.2)',
+                        color: 'var(--theme-primary)',
+                      }}
                     >
-                      <RefreshCw
-                        className={`w-3.5 h-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`}
-                      />
-                      <span>Sync Now</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void pullFromCloud()}
-                      disabled={syncStatus === 'syncing'}
-                      className="min-h-[40px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-blue-200/15 text-xs font-medium text-white inline-flex items-center gap-1.5 transition-colors disabled:opacity-60"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Pull Cloud</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void signOutUser()}
-                      className="min-h-[40px] px-3.5 rounded-xl text-xs font-medium text-rose-200/85 hover:bg-rose-500/15 inline-flex items-center gap-1.5 transition-colors"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      <span>Sign Out</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Unified Cloud Data Summary */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <Link
-                    to={`/playlists/${TOP_TEN_PLAYLIST_ID}`}
-                    className="rounded-xl border border-emerald-300/20 bg-white/[0.04] hover:bg-white/[0.08] px-3.5 py-2.5 flex items-start gap-2.5 transition-colors min-w-0"
-                  >
-                    <Flame className="w-4 h-4 text-emerald-300 mt-0.5 shrink-0" />
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-white">Top 10 Playlist Rank</p>
-                      <p className="text-[11px] text-blue-100/70 truncate tabular-nums mt-0.5">
-                        {topTen.length > 0
-                          ? `#1 ${topTen[0].video.title} (${totalPlaysTracked} plays tracked)`
-                          : 'No ranked plays yet'}
-                      </p>
+                      {(user.displayName || user.email || 'U')[0].toUpperCase()}
                     </div>
-                  </Link>
-
-                  <div className="rounded-xl border border-blue-200/12 bg-white/[0.04] px-3.5 py-2.5 flex items-start gap-2.5 min-w-0">
-                    <SlidersHorizontal className="w-4 h-4 text-blue-200 mt-0.5 shrink-0" />
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-white">Synced Preferences</p>
-                      <p className="text-[11px] text-blue-100/70 truncate mt-0.5">
-                        {formattedStageName} player · {navMode === 'sidebar' ? 'Sidebar' : 'Bar'} · {formattedQualityLabel}
-                        {dataSaver ? ' · Data Saver' : ''}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="rounded-xl border border-blue-200/12 bg-white/[0.04] px-3.5 py-2.5 flex items-start gap-2.5 min-w-0">
-                    <Library className="w-4 h-4 text-blue-200 mt-0.5 shrink-0" />
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-white">Library &amp; Likes</p>
-                      <p className="text-[11px] text-blue-100/70 truncate tabular-nums mt-0.5">
-                        {playlists.length} playlists · {favorites.length} favorites
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="rounded-xl border border-blue-200/12 bg-white/[0.04] px-3.5 py-2.5 flex items-start gap-2.5 min-w-0">
-                    <Sparkles className="w-4 h-4 text-cyan-300 mt-0.5 shrink-0" />
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-white">Taste Profile</p>
-                      <p className="text-[11px] text-blue-100/70 truncate tabular-nums mt-0.5">
-                        {tasteProfile.selectedGenres.length} genres · {tasteProfile.seedArtists.length} artists
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <div className="space-y-3 rounded-2xl border border-blue-200/15 bg-white/5 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div className="space-y-1 max-w-md">
-                    <p className="text-sm font-semibold text-white">Sign in to unify your library</p>
-                    <p className="text-xs text-blue-100/75 leading-relaxed">{syncSubtitle}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void signInWithGoogle()}
-                    className="min-h-[46px] px-5 rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <LogIn className="w-4 h-4" />
-                    <span>Sign in with Google</span>
-                  </button>
-                </div>
-
-                <div className="pt-2 border-t border-white/10 grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] text-blue-100/70">
-                  <span>Account Info</span>
-                  <span>Player Preferences</span>
-                  <span>Top 10 Play Ranks</span>
-                  <span>Playlists &amp; Taste</span>
-                </div>
-              </div>
-            )}
-          </div>
-        </section>
-
-        {/* Import & Export Playlists & Taste */}
-        <section className="glass-surface rounded-2xl p-5 space-y-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <ArrowUpDown className="w-4 h-4 text-blue-200" />
-              <h2 className="text-sm font-semibold text-white">Playlists &amp; Taste Import / Export</h2>
-            </div>
-            <span className="text-[11px] font-medium text-blue-100/65">
-              Spotify · YouTube · Apple Music · CSV
-            </span>
-          </div>
-
-          <p className="text-xs text-blue-100/70 leading-relaxed">
-            Bring in playlists or liked tracks from Spotify, YouTube Music, Apple Music, or CSV/JSON backups and feed them straight into your personal Home Taste Profile—or export your playlists and library anytime.
-          </p>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              onClick={() => setImportExportTab('import')}
-              className="min-h-[42px] px-4 rounded-xl bg-blue-100 hover:bg-white text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors"
-            >
-              <Upload className="w-4 h-4" />
-              <span>Import from Spotify / YouTube / File</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setImportExportTab('export')}
-              className="min-h-[42px] px-4 rounded-xl border border-blue-200/20 bg-white/8 hover:bg-white/15 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors"
-            >
-              <Download className="w-4 h-4 text-blue-200" />
-              <span>Export Playlists &amp; Backup</span>
-            </button>
-          </div>
-        </section>
-
-        {/* Navigation Layout Switcher */}
-        <section className="glass-surface rounded-2xl p-5 space-y-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-white">Navigation Layout</h2>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {NAV_OPTIONS.map((option) => {
-              const active = navMode === option.mode;
-              return (
-                <button
-                  key={option.mode}
-                  type="button"
-                  onClick={() => {
-                    setNavMode(option.mode);
-                    flashSaved();
-                  }}
-                  className={`text-left rounded-xl border p-4 transition-colors flex items-start gap-3 min-h-[76px] ${
-                    active
-                      ? 'border-blue-300/70 bg-blue-400/15'
-                      : 'border-blue-200/12 bg-white/5 hover:bg-white/10'
-                  }`}
-                >
-                  <option.icon
-                    className={`w-5 h-5 mt-0.5 shrink-0 ${
-                      active ? 'text-blue-200' : 'text-blue-100/60'
-                    }`}
-                  />
+                  )}
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-white">{option.title}</p>
-                    <p className="text-xs text-blue-100/65 mt-0.5">{option.description}</p>
+                    <p className="text-sm font-semibold text-white truncate">
+                      {user.displayName || 'Listener'}
+                    </p>
+                    <p className="text-xs text-white/55 truncate">{syncSubtitle}</p>
                   </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void signOutUser()}
+                  aria-label="Sign out"
+                  className="h-9 px-3 rounded-full hover:bg-rose-500/15 text-xs font-medium text-rose-300 inline-flex items-center gap-1.5 shrink-0"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sign Out</span>
                 </button>
-              );
-            })}
-          </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void syncNow()}
+                  disabled={syncStatus === 'syncing'}
+                  className="theme-primary-btn h-9 px-4 rounded-full text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-55"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`}
+                  />
+                  <span>Sync Now</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void pullFromCloud()}
+                  disabled={syncStatus === 'syncing'}
+                  className="h-9 px-4 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-xs font-medium text-white inline-flex items-center gap-1.5 disabled:opacity-55"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Pull Cloud</span>
+                </button>
+                <Link
+                  to={`/playlists/${TOP_TEN_PLAYLIST_ID}`}
+                  className="h-9 px-4 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-xs font-medium text-white/85 inline-flex items-center"
+                >
+                  Top 10 Chart
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-white/60">{syncSubtitle}</p>
+              <button
+                type="button"
+                onClick={() => void signInWithGoogle()}
+                className="theme-primary-btn h-10 px-4 rounded-full text-xs font-bold inline-flex items-center gap-2 shrink-0"
+              >
+                <LogIn className="w-4 h-4" />
+                <span>Sign in with Google</span>
+              </button>
+            </div>
+          )}
         </section>
 
-        {/* Playback Quality & Data Saver */}
-        <section className="glass-surface rounded-2xl p-5 space-y-4">
-          <div className="flex items-center gap-2">
-            <Gauge className="w-4 h-4 text-blue-200" />
-            <h2 className="text-sm font-semibold text-white">Stream Quality & Low-Network Mode</h2>
+        {/* Playback & Layout */}
+        <section className="rounded-2xl bg-white/[0.05] divide-y divide-white/[0.06] overflow-hidden">
+          {/* Navigation Layout */}
+          <div className="p-4 sm:p-5 space-y-3">
+            <h2 className="font-display text-sm font-bold text-white">Navigation Layout</h2>
+            <div className="grid grid-cols-2 gap-2.5">
+              {NAV_OPTIONS.map((option) => {
+                const active = navMode === option.mode;
+                return (
+                  <button
+                    key={option.mode}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setNavMode(option.mode);
+                      flashSaved();
+                    }}
+                    className={`h-11 px-3.5 rounded-xl flex items-center justify-center gap-2 text-xs font-semibold transition-all ${
+                      active
+                        ? 'theme-chip-active'
+                        : 'bg-white/[0.06] text-white/70 hover:text-white hover:bg-white/[0.12]'
+                    }`}
+                  >
+                    <option.icon className="w-4 h-4 shrink-0" />
+                    <span>{option.title}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-            {QUALITY_OPTIONS.map((option) => {
-              const active = quality === option.value;
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => handleQualityChange(option.value)}
-                  className={`rounded-xl border px-3 py-2.5 text-left transition-colors ${
-                    active
-                      ? 'border-blue-300/70 bg-blue-400/15 text-white'
-                      : 'border-blue-200/12 bg-white/5 text-blue-100/75 hover:bg-white/10'
-                  }`}
-                >
-                  <div className="text-xs font-semibold">{option.label}</div>
-                  <div className="text-[11px] text-blue-100/55 mt-0.5">{option.note}</div>
-                </button>
-              );
-            })}
+          {/* Stream Quality */}
+          <div className="p-4 sm:p-5 space-y-3">
+            <div className="flex items-center gap-2">
+              <Gauge className="w-4 h-4" style={{ color: 'var(--theme-primary)' }} />
+              <h2 className="font-display text-sm font-bold text-white">Stream Quality</h2>
+            </div>
+            <div className="grid grid-cols-5 gap-1.5">
+              {QUALITY_OPTIONS.map((option) => {
+                const active = quality === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => handleQualityChange(option.value)}
+                    className={`h-10 rounded-xl text-xs font-semibold transition-all ${
+                      active
+                        ? 'theme-chip-active'
+                        : 'bg-white/[0.06] text-white/65 hover:text-white hover:bg-white/[0.12]'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <label className="flex items-center justify-between gap-4 rounded-xl border border-blue-200/12 bg-white/5 px-4 py-3 cursor-pointer">
+          {/* Data Saver Pill Toggle */}
+          <button
+            type="button"
+            role="switch"
+            aria-checked={dataSaver}
+            onClick={() => handleDataSaverToggle(!dataSaver)}
+            className="w-full p-4 sm:p-5 flex items-center justify-between gap-4 text-left hover:bg-white/[0.04] transition-colors"
+          >
             <div className="flex items-center gap-3 min-w-0">
-              <Wifi className="w-4 h-4 text-blue-200 shrink-0" />
+              <Wifi className="w-4 h-4 shrink-0" style={{ color: 'var(--theme-primary)' }} />
               <div className="min-w-0">
-                <p className="text-sm font-medium text-white">Data Saver</p>
-                <p className="text-xs text-blue-100/60">
-                  Lightweight thumbnails, smaller feed batches, and 144p stream mode on slow networks
+                <p className="text-sm font-semibold text-white">Data Saver</p>
+                <p className="text-xs text-white/55 truncate">
+                  Light thumbnails & lower bandwidth
                 </p>
               </div>
             </div>
-            <input
-              type="checkbox"
-              checked={dataSaver}
-              onChange={(e) => handleDataSaverToggle(e.target.checked)}
-              className="w-4 h-4 accent-blue-300 shrink-0"
-            />
-          </label>
+            <span
+              className="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200"
+              style={{
+                backgroundColor: dataSaver ? 'var(--theme-primary)' : 'rgba(255,255,255,0.18)',
+              }}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full transition-transform duration-200 ${
+                  dataSaver ? 'translate-x-6 bg-[#070b14]' : 'translate-x-1 bg-white'
+                }`}
+              />
+            </span>
+          </button>
         </section>
 
-        {/* Listening Wrapped Schedule & Unlocked Stories */}
-        <section className="relative overflow-hidden glass-surface rounded-3xl p-5 space-y-3">
-          <SectionBackdrop
-            art="cobaltHalftone"
-            imageOpacityClass="opacity-[0.22]"
-            scrimClassName="bg-gradient-to-r from-[#071026]/95 via-[#0b132b]/84 to-[#08132d]/76"
-          />
-          <div className="relative z-[1] flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-cyan-300" />
-              <h2 className="text-sm font-semibold text-white">Monthly & Yearly Wrapped</h2>
+        {/* Import / Export & Wrapped */}
+        <section className="rounded-2xl bg-white/[0.05] divide-y divide-white/[0.06] overflow-hidden">
+          <div className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <ArrowUpDown className="w-4 h-4" style={{ color: 'var(--theme-primary)' }} />
+              <div>
+                <p className="font-display text-sm font-bold text-white">Playlists Backup</p>
+                <p className="text-xs text-white/55">Spotify · YouTube · Apple Music · CSV</p>
+              </div>
             </div>
-            {activePreviewReport && unlockedReports.length === 0 && (
+            <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setActiveWrapped(activePreviewReport)}
-                className="text-xs font-medium text-blue-200 hover:text-white underline underline-offset-2 transition-colors"
+                onClick={() => setImportExportTab('import')}
+                className="theme-primary-btn h-9 px-3.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5"
               >
-                Preview Current
+                <Upload className="w-3.5 h-3.5" />
+                <span>Import</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setImportExportTab('export')}
+                className="h-9 px-3.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-xs font-medium text-white inline-flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="p-4 sm:p-5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Sparkles className="w-4 h-4 shrink-0" style={{ color: 'var(--theme-primary)' }} />
+              <div className="min-w-0">
+                <p className="font-display text-sm font-bold text-white">Wrapped</p>
+                <p className="text-xs text-white/55 truncate">
+                  {unlockedReports.length > 0
+                    ? `${unlockedReports.length} stories unlocked`
+                    : 'Unlocks automatically at month-end'}
+                </p>
+              </div>
+            </div>
+            {(unlockedReports[0] || activePreviewReport) && (
+              <button
+                type="button"
+                onClick={() => setActiveWrapped(unlockedReports[0] || activePreviewReport!)}
+                className="h-9 px-3.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-xs font-semibold text-white shrink-0"
+              >
+                {unlockedReports.length > 0 ? 'Play Story' : 'Preview'}
               </button>
             )}
           </div>
-
-          <div className="relative z-[1]">
-          {unlockedReports.length > 0 ? (
-            <div className="space-y-2">
-              {unlockedReports.map((rep) => (
-                <button
-                  key={rep.periodKey}
-                  type="button"
-                  onClick={() => setActiveWrapped(rep)}
-                  className="w-full rounded-xl border border-blue-200/15 bg-white/5 hover:bg-white/10 px-4 py-3 flex items-center justify-between gap-3 text-left transition-colors"
-                >
-                  <div>
-                    <p className="text-sm font-semibold text-white">{rep.periodLabel}</p>
-                    <p className="text-xs text-blue-100/60">
-                      {rep.totalMinutes} min · {rep.topArtist?.name || 'Music Mix'}
-                    </p>
-                  </div>
-                  <span className="text-xs font-semibold text-cyan-200">Play Story</span>
-                </button>
-              ))}
-            </div>
-          ) : (
-            <p className="text-xs text-blue-100/65 leading-relaxed">
-              Your listening minutes, top artists, and anthems are tracked quietly on-device. Animated
-              Wrapped stories unlock automatically at month-end and year-end.
-            </p>
-          )}
-          </div>
         </section>
 
-        {/* App, Downloads & Legal */}
-        <section className="glass-surface rounded-2xl divide-y divide-blue-200/10 overflow-hidden">
+        {/* App, Android APK & Info */}
+        <section className="rounded-2xl bg-white/[0.05] divide-y divide-white/[0.06] overflow-hidden">
           <div className="p-4 sm:p-5 flex items-center justify-between gap-4">
             <div className="min-w-0">
-              <p className="text-sm font-semibold text-white">Install Web App</p>
-              <p className="text-xs text-blue-100/60 mt-0.5">
-                {isInstalled
-                  ? 'Running in standalone PWA mode'
-                  : 'Add 7K Music to your device home screen'}
+              <p className="text-sm font-semibold text-white">Web App</p>
+              <p className="text-xs text-white/55">
+                {isInstalled ? 'Installed on device' : 'Add to home screen'}
               </p>
             </div>
             {!isInstalled && <PWAInstallButton />}
@@ -541,16 +413,16 @@ export const SettingsPage: React.FC = () => {
 
           <Link
             to="/downloads"
-            className="p-4 sm:p-5 flex items-center justify-between gap-4 hover:bg-white/5 transition-colors"
+            className="p-4 sm:p-5 flex items-center justify-between gap-4 hover:bg-white/[0.04] transition-colors"
           >
             <div className="flex items-center gap-3 min-w-0">
-              <Smartphone className="w-4 h-4 text-blue-200 shrink-0" />
+              <Smartphone className="w-4 h-4 shrink-0" style={{ color: 'var(--theme-primary)' }} />
               <div className="min-w-0">
-                <p className="text-sm font-semibold text-white">Android APK Downloads</p>
-                <p className="text-xs text-blue-100/60 mt-0.5">Architecture builds for Android devices</p>
+                <p className="text-sm font-semibold text-white">Android APK</p>
+                <p className="text-xs text-white/55">Download mobile release</p>
               </div>
             </div>
-            <ChevronRight className="w-4 h-4 text-blue-100/60 shrink-0" />
+            <ChevronRight className="w-4 h-4 text-white/45 shrink-0" />
           </Link>
 
           <div className="p-4 sm:p-5">
@@ -560,21 +432,20 @@ export const SettingsPage: React.FC = () => {
               className="w-full flex items-center justify-between gap-4 text-left"
             >
               <div className="flex items-center gap-3 min-w-0">
-                <ShieldCheck className="w-4 h-4 text-blue-200 shrink-0" />
-                <span className="text-sm font-semibold text-white">About & Legal Notice</span>
+                <ShieldCheck className="w-4 h-4 shrink-0" style={{ color: 'var(--theme-primary)' }} />
+                <span className="text-sm font-semibold text-white">About</span>
               </div>
               <ChevronDown
-                className={`w-4 h-4 text-blue-100/60 transition-transform ${
+                className={`w-4 h-4 text-white/45 transition-transform ${
                   showInfo ? 'rotate-180' : ''
                 }`}
               />
             </button>
 
             {showInfo && (
-              <p className="mt-3 text-xs text-blue-100/70 leading-relaxed">
-                7K Music streams tracks through the official YouTube IFrame Player API without
-                downloading, storing, or modifying copyrighted media. All content remains on
-                YouTube&apos;s servers under YouTube&apos;s Terms of Service.
+              <p className="mt-3 text-xs text-white/55 leading-relaxed">
+                7K Music streams audio via the official YouTube IFrame Player API without
+                downloading or storing media files.
               </p>
             )}
           </div>

@@ -3,9 +3,13 @@ import { YouTubeVideo } from '@/types';
 export interface CoverPalette {
   primary: string;
   secondary: string;
+  onPrimary: string;
   canvasTop: string;
   canvasMid: string;
   canvasBottom: string;
+  landscapeBg: string;
+  landscapeBgDeep: string;
+  vinylTint: string;
   deckTint: string;
   glow: string;
   surfaceTint: string;
@@ -21,12 +25,12 @@ const paletteCache = new Map<string, CoverPalette>();
 const FALLBACK_SCHEMES: Array<
   [[number, number, number], [number, number, number], [number, number, number]]
 > = [
-  [[108, 196, 255], [56, 224, 248], [46, 134, 206]], // Cerulean sky blue
-  [[255, 118, 102], [255, 178, 112], [214, 52, 42]], // Crimson coral red
-  [[78, 242, 168], [56, 208, 248], [26, 152, 102]], // Neon emerald sage
-  [[202, 158, 255], [142, 148, 255], [116, 62, 198]], // Electric violet
-  [[255, 186, 94], [255, 118, 168], [198, 102, 34]], // Sunset amber gold
-  [[104, 224, 242], [176, 148, 255], [44, 142, 168]], // Aqua cobalt
+  [[122, 184, 255], [76, 214, 248], [46, 134, 206]], // Cerulean sky blue
+  [[255, 132, 108], [255, 184, 118], [204, 82, 34]], // Burnt terracotta orange
+  [[112, 224, 152], [86, 198, 224], [62, 114, 68]], // Olive sage green
+  [[208, 160, 255], [156, 132, 255], [142, 42, 212]], // Electric violet
+  [[255, 192, 104], [255, 128, 168], [192, 104, 34]], // Sunset amber gold
+  [[108, 224, 236], [176, 148, 255], [44, 142, 168]], // Aqua cobalt
 ];
 
 function clamp(v: number, min: number, max: number) {
@@ -40,6 +44,14 @@ function rgbToHex(r: number, g: number, b: number) {
       .map((n) => clamp(n, 0, 255).toString(16).padStart(2, '0'))
       .join('')
   );
+}
+
+function relativeLuminance(r: number, g: number, b: number) {
+  const toLinear = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
 }
 
 function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
@@ -90,10 +102,10 @@ function hslToRgb(h: number, s: number, l: number): [number, number, number] {
 
 function tuneAccentColor(r: number, g: number, b: number, secondary = false): [number, number, number] {
   const [h, s, l] = rgbToHsl(r, g, b);
-  const tunedSat = Math.max(0.62, Math.min(0.95, s * 1.25 + 0.18));
+  const tunedSat = Math.max(0.60, Math.min(0.95, s * 1.2 + 0.18));
   const tunedLight = secondary
     ? Math.max(0.56, Math.min(0.72, l * 0.55 + 0.36))
-    : Math.max(0.64, Math.min(0.80, l * 0.50 + 0.42));
+    : Math.max(0.65, Math.min(0.80, l * 0.48 + 0.42));
   return hslToRgb(h, tunedSat, tunedLight);
 }
 
@@ -105,7 +117,7 @@ function tuneBackdropColor(
   satScale = 1
 ): [number, number, number] {
   const [h, s] = rgbToHsl(r, g, b);
-  const tunedSat = Math.max(0.36, Math.min(0.90, (s * 1.18 + 0.16) * satScale));
+  const tunedSat = Math.max(0.32, Math.min(0.88, (s * 1.15 + 0.14) * satScale));
   return hslToRgb(h, tunedSat, lightnessTarget);
 }
 
@@ -116,28 +128,45 @@ function buildPaletteObject(
 ): CoverPalette {
   const primaryRgb = `${p[0]}, ${p[1]}, ${p[2]}`;
   const secondaryRgb = `${s[0]}, ${s[1]}, ${s[2]}`;
-  const top = tuneBackdropColor(baseRaw[0], baseRaw[1], baseRaw[2], 0.38, 1.0);
-  const mid = tuneBackdropColor(baseRaw[0], baseRaw[1], baseRaw[2], 0.25, 0.96);
-  const bottom = tuneBackdropColor(baseRaw[0], baseRaw[1], baseRaw[2], 0.13, 0.88);
-  const deck = tuneBackdropColor(baseRaw[0], baseRaw[1], baseRaw[2], 0.44, 0.85);
+  const top = tuneBackdropColor(baseRaw[0], baseRaw[1], baseRaw[2], 0.34, 0.96);
+  const mid = tuneBackdropColor(baseRaw[0], baseRaw[1], baseRaw[2], 0.21, 0.92);
+  const bottom = tuneBackdropColor(baseRaw[0], baseRaw[1], baseRaw[2], 0.10, 0.84);
+  const landscape = tuneBackdropColor(baseRaw[0], baseRaw[1], baseRaw[2], 0.36, 1.05);
+  const landscapeDeep = tuneBackdropColor(baseRaw[0], baseRaw[1], baseRaw[2], 0.27, 1.02);
+  const vinyl = tuneBackdropColor(baseRaw[0], baseRaw[1], baseRaw[2], 0.48, 0.95);
+  const deck = tuneBackdropColor(baseRaw[0], baseRaw[1], baseRaw[2], 0.42, 0.85);
+
+  const lum = relativeLuminance(p[0], p[1], p[2]);
+  const onPrimary = lum > 0.32 ? '#070b14' : '#ffffff';
 
   return {
     primary: `rgb(${primaryRgb})`,
     secondary: `rgb(${secondaryRgb})`,
+    onPrimary,
     canvasTop: rgbToHex(top[0], top[1], top[2]),
     canvasMid: rgbToHex(mid[0], mid[1], mid[2]),
     canvasBottom: rgbToHex(bottom[0], bottom[1], bottom[2]),
+    landscapeBg: rgbToHex(landscape[0], landscape[1], landscape[2]),
+    landscapeBgDeep: rgbToHex(landscapeDeep[0], landscapeDeep[1], landscapeDeep[2]),
+    vinylTint: `rgba(${vinyl[0]}, ${vinyl[1]}, ${vinyl[2]}, 0.72)`,
     deckTint: `rgba(${deck[0]}, ${deck[1]}, ${deck[2]}, 0.50)`,
-    glow: `rgba(${primaryRgb}, 0.56)`,
-    surfaceTint: `rgba(${primaryRgb}, 0.24)`,
-    borderTint: `rgba(${primaryRgb}, 0.48)`,
+    glow: `rgba(${primaryRgb}, 0.50)`,
+    surfaceTint: `rgba(${primaryRgb}, 0.14)`,
+    borderTint: `rgba(${primaryRgb}, 0.32)`,
     accentHex: rgbToHex(p[0], p[1], p[2]),
     primaryRgb,
     secondaryRgb,
   };
 }
 
+export function getDefaultThemePalette(): CoverPalette {
+  return buildPaletteObject([136, 184, 255], [92, 208, 248], [32, 68, 148]);
+}
+
 export function getFallbackCoverPalette(seed = '7k-music'): CoverPalette {
+  if (seed === '7k-music') {
+    return getDefaultThemePalette();
+  }
   let hash = 0;
   for (let i = 0; i < seed.length; i += 1) {
     hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
@@ -156,7 +185,6 @@ function sampleImageColors(img: HTMLImageElement): CoverPalette | null {
     if (!ctx) return null;
 
     ctx.drawImage(img, 0, 0, size, size);
-    // Focus on inner artwork area so edge vignettes or borders don't mute colors
     const margin = 4;
     const span = size - margin * 2;
     const { data } = ctx.getImageData(margin, margin, span, span);
@@ -185,7 +213,6 @@ function sampleImageColors(img: HTMLImageElement): CoverPalette | null {
 
       if (l < 0.06 || l > 0.94) continue;
 
-      // Strongly reward rich, colorful pixels over muddy grays
       const chromaScore = Math.pow(s, 1.5) * 4.5 * (1 - Math.abs(l - 0.5) * 0.65) + 0.06;
       fallbackWeight += chromaScore;
       fallbackR += r * chromaScore;
@@ -226,7 +253,6 @@ function sampleImageColors(img: HTMLImageElement): CoverPalette | null {
     ];
     const primary = tuneAccentColor(baseRaw[0], baseRaw[1], baseRaw[2], false);
 
-    // Find a complementary vivid accent at least ~45 deg away when available
     const distinctSecond =
       sorted.find((b) => {
         const diff = Math.abs(b.idx - top.idx);
@@ -255,7 +281,7 @@ function sampleImageColors(img: HTMLImageElement): CoverPalette | null {
 
 export async function extractCoverPalette(video: YouTubeVideo | null): Promise<CoverPalette> {
   if (!video) {
-    return getFallbackCoverPalette('7k-music');
+    return getDefaultThemePalette();
   }
 
   const cached = paletteCache.get(video.id);

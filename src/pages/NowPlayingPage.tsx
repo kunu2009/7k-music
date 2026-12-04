@@ -12,6 +12,7 @@ import {
   Heart,
   Image as ImageIcon,
   ListMusic,
+  Maximize2,
   MonitorPlay,
   Moon,
   MoreHorizontal,
@@ -33,10 +34,11 @@ import { usePlayer } from '@/context/PlayerContext';
 import { useFavorites } from '@/hooks/useStorage';
 import { triggerHaptic } from '@/utils/feedback';
 import { emitAppNotice } from '@/utils/appNotice';
-import { LyricsSuggestion, lyricsApi } from '@/utils/lyrics';
+import { LyricsSuggestion, lyricsApi, stripLrcTimestamps } from '@/utils/lyrics';
 import { musicBrainzApi } from '@/utils/musicbrainz';
 import { PlaybackSpeed, SleepTimerMode } from '@/types';
 import { OptimizedArtwork } from '@/components/OptimizedArtwork';
+import { LandscapeVinylPlayer } from '@/components/LandscapeVinylPlayer';
 import { useCoverPalette } from '@/hooks/useCoverPalette';
 
 type StageMode = 'cover' | 'vinyl' | 'cd' | 'video';
@@ -150,9 +152,28 @@ export function NowPlayingPage() {
     url?: string;
   } | null>(null);
   const [metadataLoading, setMetadataLoading] = useState(false);
+  const [landscapeManual, setLandscapeManual] = useState(false);
+  const [isAutoLandscape, setIsAutoLandscape] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia('(orientation: landscape) and (max-height: 580px)').matches;
+  });
   const lastNotifiedIdRef = useRef<string | null>(null);
+  const stageTouchRef = useRef<{ x: number; y: number } | null>(null);
 
   const favorite = currentVideo ? isFavorite(currentVideo.id) : false;
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(orientation: landscape) and (max-height: 580px)');
+    const update = () => setIsAutoLandscape(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    window.addEventListener('resize', update);
+    return () => {
+      mq.removeEventListener('change', update);
+      window.removeEventListener('resize', update);
+    };
+  }, []);
 
   useEffect(() => {
     setCoverImgFailed(false);
@@ -241,7 +262,10 @@ export function NowPlayingPage() {
       if (!mounted) return;
 
       if (lyricsResult.status === 'fulfilled') {
-        setLyrics(lyricsResult.value.lyrics ?? 'Lyrics not found for this track yet.');
+        const cleanLyrics = lyricsResult.value.lyrics
+          ? stripLrcTimestamps(lyricsResult.value.lyrics)
+          : null;
+        setLyrics(cleanLyrics ?? 'Lyrics not found for this track yet.');
         setLyricsSuggestions(lyricsResult.value.suggestions);
       } else {
         setLyrics('Could not load lyrics right now.');
@@ -350,7 +374,9 @@ export function NowPlayingPage() {
     setPickingSuggestion(true);
     try {
       const picked = await lyricsApi.getLyrics(suggestion.trackName, suggestion.artistName);
-      setLyrics(picked ?? 'Lyrics not found for the selected suggestion.');
+      setLyrics(
+        picked ? stripLrcTimestamps(picked) : 'Lyrics not found for the selected suggestion.'
+      );
     } catch {
       setLyrics('Could not load lyrics for the selected suggestion.');
     } finally {
@@ -435,6 +461,52 @@ export function NowPlayingPage() {
         ? 'Repeat 1'
         : 'Order';
 
+  const handleStageTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    stageTouchRef.current = { x: touch.clientX, y: touch.clientY };
+  };
+
+  const handleStageTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    const start = stageTouchRef.current;
+    stageTouchRef.current = null;
+    const touch = e.changedTouches[0];
+    if (!start || !touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dy) > 78 && Math.abs(dy) > Math.abs(dx) * 1.4 && dy > 0) {
+      triggerHaptic('light');
+      navigate('/');
+      return;
+    }
+    if (Math.abs(dx) > 68 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      triggerHaptic('light');
+      if (dx < 0) next();
+      else previous();
+    }
+  };
+
+  if ((isAutoLandscape || landscapeManual) && stageMode !== 'video') {
+    return (
+      <LandscapeVinylPlayer
+        video={currentVideo}
+        palette={palette}
+        isPlaying={isPlaying}
+        isFavorite={favorite}
+        currentTime={currentTime}
+        duration={duration}
+        isAutoLandscape={isAutoLandscape}
+        onPlayPause={playPause}
+        onNext={next}
+        onPrevious={previous}
+        onSeek={seekTo}
+        onToggleFavorite={() => void handleToggleFavorite()}
+        onMinimize={() => navigate('/')}
+        onExitLandscape={() => setLandscapeManual(false)}
+      />
+    );
+  }
+
   return (
     <div className="relative w-full min-h-[100dvh] md:min-h-[calc(100dvh-4rem)] overflow-x-clip px-5 sm:px-6 pt-[calc(0.65rem+env(safe-area-inset-top))] md:pt-4 pb-[calc(1.1rem+env(safe-area-inset-bottom))] md:pb-5 text-white flex flex-col justify-between">
       {/* Full-Bleed Dynamic Cover-Color Immersion Canvas */}
@@ -482,14 +554,29 @@ export function NowPlayingPage() {
             {contextHeading}
           </p>
 
-          <div className="relative shrink-0">
+          <div className="relative shrink-0 flex items-center gap-0.5 -mr-2">
+            <button
+              type="button"
+              onClick={withHaptic(() => {
+                if (stageMode === 'video') {
+                  handleSwitchStageMode('vinyl');
+                }
+                setLandscapeManual(true);
+              })}
+              aria-label="Open landscape vinyl player"
+              title="Landscape Vinyl"
+              className="min-w-[44px] min-h-[44px] rounded-full hover:bg-white/10 active:bg-white/15 inline-flex items-center justify-center text-white/85 hover:text-white transition-colors"
+            >
+              <Maximize2 className="w-4 h-4" />
+            </button>
+
             <button
               type="button"
               onClick={withHaptic(() => setMenuOpen((prev) => !prev))}
               aria-label="Player options"
               aria-expanded={menuOpen}
               aria-haspopup="menu"
-              className="min-w-[44px] min-h-[44px] -mr-2 rounded-full hover:bg-white/10 active:bg-white/15 inline-flex items-center justify-center text-white/95 transition-colors"
+              className="min-w-[44px] min-h-[44px] rounded-full hover:bg-white/10 active:bg-white/15 inline-flex items-center justify-center text-white/95 transition-colors"
             >
               <MoreHorizontal className="w-5 h-5" />
             </button>
@@ -730,8 +817,12 @@ export function NowPlayingPage() {
           }`}
         >
           <div className="flex-1 flex flex-col items-center justify-end gap-2 sm:gap-4 w-full min-h-0">
-            {/* Artwork / Hardware Stage */}
-            <div className="relative w-full flex-1 flex items-center justify-center py-2 min-h-0">
+            {/* Artwork / Hardware Stage (Swipe left/right to skip, swipe down to minimize) */}
+            <div
+              onTouchStart={handleStageTouchStart}
+              onTouchEnd={handleStageTouchEnd}
+              className="relative w-full flex-1 flex items-center justify-center py-2 min-h-0"
+            >
               {stageMode === 'cover' && (
                 <div
                   onClick={withHaptic(playPause, 'medium')}
@@ -1059,7 +1150,10 @@ export function NowPlayingPage() {
                 >
                   {isCoverMode ? (
                     favorite ? (
-                      <span className="w-7 h-7 rounded-full bg-[#1ed760] text-slate-950 inline-flex items-center justify-center shadow-md">
+                      <span
+                        className="w-7 h-7 rounded-full inline-flex items-center justify-center shadow-md"
+                        style={{ backgroundColor: palette.primary, color: palette.onPrimary }}
+                      >
                         <Check className="w-4 h-4 stroke-[3]" />
                       </span>
                     ) : (
@@ -1181,11 +1275,7 @@ export function NowPlayingPage() {
                   title={`Mode: ${playModeLabel}`}
                   className="min-h-[44px] px-2.5 -ml-2.5 rounded-full hover:bg-white/10 active:bg-white/15 inline-flex items-center gap-2 transition-colors shrink-0"
                   style={{
-                    color: playModeActive
-                      ? isCoverMode
-                        ? '#1ed760'
-                        : palette.primary
-                      : 'rgba(255, 255, 255, 0.7)',
+                    color: playModeActive ? palette.primary : 'rgba(255, 255, 255, 0.7)',
                   }}
                 >
                   {shuffle ? (

@@ -25,7 +25,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         onClick={() => void install()}
         aria-label="Install 7K Music App"
         title="Install App"
-        className={`inline-flex items-center justify-center gap-2 rounded-xl bg-blue-100 text-slate-950 font-semibold text-xs px-3.5 py-2 min-h-[40px] hover:bg-white transition-colors whitespace-nowrap shrink-0 ${
+        className={`inline-flex items-center justify-center gap-2 rounded-xl theme-primary-btn font-semibold text-xs px-3.5 py-2 min-h-[40px] whitespace-nowrap shrink-0 ${
           fullWidth ? 'w-full' : ''
         }`}
       >

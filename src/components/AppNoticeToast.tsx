@@ -27,9 +27,15 @@ export function AppNoticeToast() {
   }
 
   return (
-    <div className="fixed left-1/2 -translate-x-1/2 bottom-12 sm:bottom-16 z-[80] px-4 pointer-events-none">
-      <div className="bg-gable-green/95 border border-blue-200/35 rounded-lg px-4 py-2 shadow-lg">
-        <p className="text-timberwolf text-xs sm:text-sm whitespace-nowrap">{message}</p>
+    <div className="fixed left-1/2 -translate-x-1/2 bottom-20 sm:bottom-24 z-[80] px-4 pointer-events-none">
+      <div
+        className="rounded-2xl px-4 py-2 shadow-2xl backdrop-blur-xl border"
+        style={{
+          backgroundColor: 'rgba(10, 14, 24, 0.92)',
+          borderColor: 'rgba(var(--theme-primary-rgb), 0.35)',
+        }}
+      >
+        <p className="text-white/95 text-xs sm:text-sm whitespace-nowrap">{message}</p>
       </div>
     </div>
   );

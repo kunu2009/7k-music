@@ -16,6 +16,7 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { AmbientBackdrop } from '@/components/AmbientBackdrop';
 import { HomePage } from '@/pages/HomePage';
 import { useFavorites } from '@/hooks/useStorage';
+import { useCoverPalette } from '@/hooks/useCoverPalette';
 import { VideoGridSkeleton } from '@/components/common';
 import {
   createSilentMediaSessionAudio,
@@ -28,9 +29,6 @@ import {
   syncAndroidNativeMedia,
 } from '@/utils/androidBridge';
 
-const SearchPage = lazy(() =>
-  import('@/pages/SearchPage').then((m) => ({ default: m.SearchPage }))
-);
 const FavoritesPage = lazy(() =>
   import('@/pages/FavoritesPage').then((m) => ({ default: m.FavoritesPage }))
 );
@@ -96,6 +94,7 @@ function PlayerWrapper() {
   } = usePlayer();
 
   const { isFavorite, addFavorite, removeFavorite } = useFavorites();
+  const activePalette = useCoverPalette(currentVideo);
   const hasInitialized = useRef(false);
   const silentAudioRef = useRef<HTMLAudioElement | null>(null);
   const liveTimeRef = useRef(0);
@@ -117,6 +116,29 @@ function PlayerWrapper() {
   liveDurationRef.current = duration;
 
   const isNowPlayingPage = location.pathname === '/now-playing';
+
+  // Sync dynamic album-cover CSS custom properties globally (nav bar, dock, buttons, backdrop)
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty('--theme-primary', activePalette.primary);
+    root.style.setProperty('--theme-secondary', activePalette.secondary);
+    root.style.setProperty('--theme-primary-rgb', activePalette.primaryRgb);
+    root.style.setProperty('--theme-secondary-rgb', activePalette.secondaryRgb);
+    root.style.setProperty('--theme-on-primary', activePalette.onPrimary);
+    root.style.setProperty('--theme-canvas-top', activePalette.canvasTop);
+    root.style.setProperty('--theme-canvas-mid', activePalette.canvasMid);
+    root.style.setProperty('--theme-canvas-bottom', activePalette.canvasBottom);
+    root.style.setProperty('--theme-deck-tint', activePalette.deckTint);
+    root.style.setProperty('--theme-surface', activePalette.surfaceTint);
+    root.style.setProperty('--theme-border', activePalette.borderTint);
+    root.style.setProperty('--theme-glow', activePalette.glow);
+    root.style.setProperty('--theme-accent-hex', activePalette.accentHex);
+
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.setAttribute('content', currentVideo ? activePalette.canvasTop : '#060913');
+    }
+  }, [activePalette, currentVideo]);
 
   useEffect(() => {
     if (hasInitialized.current || !apiReady) return;
@@ -490,7 +512,7 @@ function PlayerWrapper() {
       <Suspense fallback={<RouteFallback />}>
         <Routes>
           <Route path="/" element={<HomePage />} />
-          <Route path="/search" element={<SearchPage />} />
+          <Route path="/search" element={<HomePage />} />
           <Route path="/favorites" element={<FavoritesPage />} />
           <Route path="/playlists" element={<PlaylistsPage />} />
           <Route path="/playlists/:playlistId" element={<PlaylistDetailPage />} />
