@@ -17,7 +17,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Message
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.animation.LinearInterpolator
 import android.webkit.CookieManager
@@ -40,6 +42,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import kotlin.math.abs
 
 class AndroidAudioBridge(
     private val activity: MainActivity
@@ -69,9 +72,26 @@ class AndroidAudioBridge(
     fun stopService() {
         activity.stopNativeMediaService()
     }
+
+    @JavascriptInterface
+    fun openLocalPlayer() {
+        activity.runOnUiThread {
+            activity.openLocalPlayerActivity()
+        }
+    }
+
+    @JavascriptInterface
+    fun isLocalPlayerAvailable(): Boolean = true
 }
 
 class MainActivity : AppCompatActivity() {
+
+    companion object {
+        const val ACTION_OPEN_LOCAL_PLAYER = "com.music7k.app.ACTION_OPEN_LOCAL_PLAYER"
+        private const val PREFS_LOCAL_FAB = "7k_local_fab"
+        private const val KEY_FAB_Y_FRACTION = "y_fraction"
+        private const val DEFAULT_FAB_Y_FRACTION = 0.42f
+    }
 
     private lateinit var webView: BackgroundAwareWebView
     private lateinit var splashOverlay: FrameLayout
@@ -258,12 +278,21 @@ class MainActivity : AppCompatActivity() {
 
         splashOverlay = createSplashOverlay()
         errorOverlay = createErrorOverlay()
+        val localPill = createLocalPlayerPill(rootContainer)
 
         rootContainer.addView(
             webView,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        rootContainer.addView(
+            localPill,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.END
             )
         )
         rootContainer.addView(
@@ -285,6 +314,7 @@ class MainActivity : AppCompatActivity() {
         webView.loadUrl(BuildConfig.APP_URL)
 
         splashOverlay.postDelayed({ dismissSplashOverlay() }, 4500L)
+        handleShortcutIntent(intent)
 
         ContextCompat.registerReceiver(
             this,
@@ -460,9 +490,35 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val localBtn = Button(this).apply {
+            text = "Open Local Player (Offline)"
+            setTextColor(Color.parseColor("#DBEAFE"))
+            isAllCaps = false
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 14 * density
+                setColor(Color.parseColor("#182442"))
+                setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#5560A5FA"))
+            }
+            val hPad = (22 * density).toInt()
+            val vPad = (10 * density).toInt()
+            setPadding(hPad, vPad, hPad, vPad)
+            setOnClickListener {
+                openLocalPlayerActivity()
+            }
+        }
+
+        val localBtnParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            topMargin = (12 * density).toInt()
+        }
+
         column.addView(heading)
         column.addView(errorTextView)
         column.addView(retryBtn)
+        column.addView(localBtn, localBtnParams)
 
         overlay.addView(
             column,
@@ -473,6 +529,153 @@ class MainActivity : AppCompatActivity() {
             )
         )
         return overlay
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun createLocalPlayerPill(container: FrameLayout): View {
+        val density = resources.displayMetrics.density
+        val prefs = getSharedPreferences(PREFS_LOCAL_FAB, Context.MODE_PRIVATE)
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        val topMarginPx = (64 * density).toInt()
+        val bottomMarginPx = (120 * density).toInt()
+
+        val pill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            isFocusable = true
+            elevation = 8 * density
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadii = floatArrayOf(
+                    18 * density, 18 * density,
+                    0f, 0f,
+                    0f, 0f,
+                    18 * density, 18 * density
+                )
+                setColor(Color.parseColor("#B80B132B"))
+                setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#6660A5FA"))
+            }
+            setPadding(
+                (11 * density).toInt(),
+                (8 * density).toInt(),
+                (10 * density).toInt(),
+                (8 * density).toInt()
+            )
+            contentDescription = "Open Local Player"
+        }
+
+        val dot = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#60A5FA"))
+            }
+        }
+        val dotSize = (6 * density).toInt()
+        pill.addView(
+            dot,
+            LinearLayout.LayoutParams(dotSize, dotSize).apply {
+                marginEnd = (6 * density).toInt()
+            }
+        )
+
+        val label = TextView(this).apply {
+            text = "Local"
+            setTextColor(Color.parseColor("#F1F5F9"))
+            textSize = 11.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            letterSpacing = 0.02f
+        }
+        pill.addView(label)
+
+        fun applySavedY() {
+            val h = container.height
+            val ph = pill.height
+            if (h <= 0 || ph <= 0) return
+            val minY = topMarginPx.toFloat()
+            val maxY = (h - ph - bottomMarginPx).toFloat().coerceAtLeast(minY)
+            val savedFraction = prefs.getFloat(KEY_FAB_Y_FRACTION, DEFAULT_FAB_Y_FRACTION)
+                .coerceIn(0f, 1f)
+            pill.translationY = minY + (maxY - minY) * savedFraction
+        }
+
+        container.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            applySavedY()
+        }
+        pill.post { applySavedY() }
+
+        var downRawY = 0f
+        var startTransY = 0f
+        var isDragging = false
+
+        pill.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downRawY = event.rawY
+                    startTransY = v.translationY
+                    isDragging = false
+                    v.animate().alpha(1f).setDuration(90L).start()
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dy = event.rawY - downRawY
+                    if (!isDragging && abs(dy) > touchSlop) {
+                        isDragging = true
+                    }
+                    if (isDragging) {
+                        val minY = topMarginPx.toFloat()
+                        val maxY = (container.height - v.height - bottomMarginPx)
+                            .toFloat()
+                            .coerceAtLeast(minY)
+                        v.translationY = (startTransY + dy).coerceIn(minY, maxY)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    v.animate().alpha(0.88f).setDuration(140L).start()
+                    if (isDragging) {
+                        val minY = topMarginPx.toFloat()
+                        val maxY = (container.height - v.height - bottomMarginPx)
+                            .toFloat()
+                            .coerceAtLeast(minY)
+                        val span = (maxY - minY).coerceAtLeast(1f)
+                        val fraction = ((v.translationY - minY) / span).coerceIn(0f, 1f)
+                        prefs.edit().putFloat(KEY_FAB_Y_FRACTION, fraction).apply()
+                    } else {
+                        v.performClick()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    v.animate().alpha(0.88f).setDuration(140L).start()
+                    true
+                }
+                else -> false
+            }
+        }
+
+        pill.alpha = 0.88f
+        pill.setOnClickListener {
+            openLocalPlayerActivity()
+        }
+        return pill
+    }
+
+    fun openLocalPlayerActivity() {
+        startActivity(Intent(this, LocalPlayerActivity::class.java))
+    }
+
+    private fun handleShortcutIntent(intent: Intent?) {
+        if (intent?.action == ACTION_OPEN_LOCAL_PLAYER) {
+            intent.action = null
+            openLocalPlayerActivity()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShortcutIntent(intent)
     }
 
     private fun showErrorOverlay(message: String) {
@@ -589,7 +792,7 @@ class MainActivity : AppCompatActivity() {
             unregisterReceiver(commandReceiver)
         } catch (_: Exception) {
         }
-        if (!keepBackgroundAudio) {
+        if (!keepBackgroundAudio && !LocalPlaybackStateHolder.isPlaying) {
             stopService(Intent(this, MediaPlaybackService::class.java))
         }
         webView.destroy()

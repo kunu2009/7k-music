@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_music_note"
+        android:shortcutDisabledMessage="@string/shortcut_local_long"
+        android:shortcutId="open_local_player"
+        android:shortcutLongLabel="@string/shortcut_local_long"
+        android:shortcutShortLabel="@string/shortcut_local_short">
+        <intent
+            android:action="com.music7k.app.ACTION_OPEN_LOCAL_PLAYER"
+            android:targetClass="com.music7k.app.MainActivity"
+            android:targetPackage="com.music7k.app" />
+    </shortcut>
+</shortcuts>

@@ -11,8 +11,8 @@ android {
         applicationId = "com.music7k.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 4
-        versionName = "2.2.0"
+        versionCode = 5
+        versionName = "2.3.0"
 
         val configuredAppUrl = System.getenv("ANDROID_APP_URL")?.takeIf { it.isNotBlank() }
             ?: "https://7kmusic.vercel.app"
