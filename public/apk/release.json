@@ -1,8 +1,8 @@
 {
-  "version": "2.2.0",
-  "versionCode": 4,
+  "version": "2.3.0",
+  "versionCode": 5,
   "fileName": "7k-music-android.apk",
-  "sizeBytes": 4336812,
-  "builtAt": "2026-12-01T18:32:18Z",
-  "commitSha": "a10666a"
+  "sizeBytes": 4386908,
+  "builtAt": "2026-12-28T19:27:30Z",
+  "commitSha": "89b853a"
 }
